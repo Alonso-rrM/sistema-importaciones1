@@ -6,6 +6,7 @@ from decimal import Decimal
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
+from domain.finanzas import dias_de_antiguedad
 from constantes import EstadoPago, EstadoRegistro, Moneda, TipoGasto, TipoValor
 
 # Generador de tickets correlativos únicos sin fecha para nombres de archivos
@@ -266,7 +267,7 @@ def generar_excel_dams(dams) -> tuple[io.BytesIO, str]:
 def generar_excel_gastos(gastos) -> tuple[io.BytesIO, str]:
     """
     Genera el reporte en Excel de Gastos y Cuentas por Pagar.
-    Ordenado jerárquicamente por Factura, DAM, Vencimiento e ID de Gasto.
+    Ordenado jerárquicamente por Factura, DAM, Fecha de emisión e ID de Gasto.
     """
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -291,8 +292,8 @@ def generar_excel_gastos(gastos) -> tuple[io.BytesIO, str]:
         "Total Pagado",
         "Saldo Pendiente",
         "Estado Pago",
-        "Fecha Vencimiento",
-        "Situación Vencimiento"
+        "Fecha Emisión Doc.",
+        "Antigüedad de la deuda"
     ]
 
     alineaciones = [
@@ -330,19 +331,11 @@ def generar_excel_gastos(gastos) -> tuple[io.BytesIO, str]:
         if saldo < Decimal("0.00"):
             saldo = Decimal("0.00")
 
-        # Situación de vencimiento
+        # Antigüedad de la deuda: días desde la emisión del documento (o desde el registro si no se indicó)
         if g.estado_pago == EstadoPago.PAGADO:
             situacion = "LIQUIDADO"
-        elif g.fecha_vencimiento:
-            dias = (g.fecha_vencimiento - hoy).days
-            if dias < 0:
-                situacion = f"VENCIDO ({abs(dias)} d)"
-            elif dias == 0:
-                situacion = "VENCE HOY"
-            else:
-                situacion = f"POR VENCER ({dias} d)"
         else:
-            situacion = "SIN VENCIMIENTO"
+            situacion = f"{dias_de_antiguedad(g.fecha_emision, g.created_at, hoy)} días"
 
         datos.append([
             g.id_gasto,
@@ -362,7 +355,7 @@ def generar_excel_gastos(gastos) -> tuple[io.BytesIO, str]:
             float(total_pagado),
             float(saldo),
             g.estado_pago or EstadoPago.PENDIENTE,
-            g.fecha_vencimiento if g.fecha_vencimiento else None,
+            g.fecha_emision if g.fecha_emision else None,
             situacion
         ])
 
@@ -402,7 +395,7 @@ def generar_excel_liquidacion_contenedor(liq_data: dict) -> tuple[io.BytesIO, st
         "Tipo Documento",
         "N° Documento Gasto",
         "Concepto de Gasto",
-        "Fecha Vencimiento",
+        "Fecha Emisión Doc.",
         "Moneda",
         "Monto Original",
         "Total Pagado",
@@ -452,7 +445,7 @@ def generar_excel_liquidacion_contenedor(liq_data: dict) -> tuple[io.BytesIO, st
             g.get("tipo_doc_nombre") or "-",
             g.get("numero_documento") or "-",
             g.get("concepto_nombre") or "-",
-            g.get("fecha_vencimiento") if g.get("fecha_vencimiento") else None,
+            g.get("fecha_emision") if g.get("fecha_emision") else None,
             g.get("moneda") or Moneda.USD,
             float(g.get("monto_original") or 0.0),
             float(g.get("total_pagado") or 0.0),
@@ -508,7 +501,7 @@ def generar_excel_sabana_global(filas_sabana: list[dict]) -> tuple[io.BytesIO, s
         "N° Documento Gasto",
         "Concepto de Gasto",
         "Observaciones del Gasto",
-        "Fecha Vencimiento",
+        "Fecha Emisión Doc.",
         "Moneda",
         "Monto Original",
         "Total Pagado",
@@ -556,7 +549,7 @@ def generar_excel_sabana_global(filas_sabana: list[dict]) -> tuple[io.BytesIO, s
             f.get("numero_documento") or "-",
             f.get("concepto_nombre") or "-",
             f.get("observaciones") or "-",
-            f.get("fecha_vencimiento") if f.get("fecha_vencimiento") else None,
+            f.get("fecha_emision") if f.get("fecha_emision") else None,
             f.get("moneda") or Moneda.USD,
             float(f.get("monto_original") or 0.0),
             float(f.get("total_pagado") or 0.0),

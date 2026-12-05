@@ -77,3 +77,36 @@ def test_cada_pago_se_redondea_por_separado():
 
 def test_total_sin_pagos_es_cero():
     assert total_amortizado([], "USD") == D("0.00")
+
+
+# ----------------------------------------------------------------- antigüedad de la deuda
+
+import datetime as _dt  # noqa: E402
+
+from constantes import TramoAntiguedad  # noqa: E402
+from domain.finanzas import dias_de_antiguedad, tramo_de_antiguedad  # noqa: E402
+
+HOY = _dt.date(2026, 11, 20)
+
+
+def test_antiguedad_desde_la_emision():
+    assert dias_de_antiguedad(_dt.date(2026, 11, 4), _dt.datetime(2026, 11, 18, 9, 0), HOY) == 16
+
+
+def test_sin_emision_se_cuenta_desde_el_registro():
+    assert dias_de_antiguedad(None, _dt.datetime(2026, 11, 10, 15, 30), HOY) == 10
+    assert dias_de_antiguedad(None, _dt.date(2026, 11, 10), HOY) == 10
+
+
+def test_una_emision_futura_o_sin_fechas_cuenta_cero():
+    assert dias_de_antiguedad(_dt.date(2026, 12, 1), None, HOY) == 0
+    assert dias_de_antiguedad(None, None, HOY) == 0
+
+
+def test_tramos_de_antiguedad():
+    import pytest as _pytest
+    for dias, tramo in [(0, TramoAntiguedad.HASTA_7_DIAS), (7, TramoAntiguedad.HASTA_7_DIAS),
+                        (8, TramoAntiguedad.DE_8_A_30_DIAS), (30, TramoAntiguedad.DE_8_A_30_DIAS),
+                        (31, TramoAntiguedad.MAS_DE_30_DIAS), (400, TramoAntiguedad.MAS_DE_30_DIAS)]:
+        assert tramo_de_antiguedad(dias) == tramo, dias
+    assert _pytest is not None

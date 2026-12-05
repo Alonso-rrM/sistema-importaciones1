@@ -571,7 +571,7 @@ const renderFilasGastos = (gastos) => {
 
     return (
       <tr key={g.id_gasto || idx} className={`border-b border-slate-200 ${idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'}`}>
-        <td className="p-1 text-center font-mono border-r border-slate-200 text-slate-700 truncate">{g.fecha_vencimiento || '-'}</td>
+        <td className="p-1 text-center font-mono border-r border-slate-200 text-slate-700 truncate">{g.fecha_emision || '-'}</td>
         <td className="p-1 text-center font-mono border-r border-slate-200 text-slate-800 font-medium truncate">{g.numero_documento || '-'}</td>
         <td className="p-1 text-left border-r border-slate-200 pl-2 font-medium text-slate-900 truncate" title={g.proveedor_nombre}>{g.proveedor_nombre}</td>
         <td className="p-1 text-left border-r border-slate-200 pl-2 text-slate-700 truncate" title={g.concepto_nombre}>{g.concepto_nombre}</td>

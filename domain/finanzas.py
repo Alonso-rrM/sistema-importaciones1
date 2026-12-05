@@ -8,7 +8,7 @@ sobrepago y se cierra un gasto por centavos, así que registrar, anular y los re
 """
 from decimal import Decimal, ROUND_HALF_UP
 
-from constantes import Moneda
+from constantes import Moneda, TramoAntiguedad
 
 CENTAVO = Decimal("0.01")
 
@@ -42,3 +42,23 @@ def amortizacion_de_pago(pago, moneda_gasto: str) -> Decimal:
 def total_amortizado(pagos, moneda_gasto: str) -> Decimal:
     """Suma de lo amortizado por los pagos (cada uno ya redondeado)."""
     return sum((amortizacion_de_pago(p, moneda_gasto) for p in pagos), Decimal("0.00"))
+
+
+def dias_de_antiguedad(fecha_emision, creado, hoy) -> int:
+    """
+    Días que lleva una deuda desde la emisión del documento. Si no se indicó la fecha de emisión se usa la del
+    registro del gasto (`creado`, fecha o fecha y hora). Nunca es negativo (una emisión futura cuenta como 0).
+    """
+    referencia = fecha_emision or (creado.date() if hasattr(creado, "date") else creado)
+    if referencia is None:
+        return 0
+    return max(0, (hoy - referencia).days)
+
+
+def tramo_de_antiguedad(dias: int) -> TramoAntiguedad:
+    """Tramo del semáforo de Tesorería según los días de antigüedad: hasta 7, de 8 a 30, más de 30."""
+    if dias <= 7:
+        return TramoAntiguedad.HASTA_7_DIAS
+    if dias <= 30:
+        return TramoAntiguedad.DE_8_A_30_DIAS
+    return TramoAntiguedad.MAS_DE_30_DIAS

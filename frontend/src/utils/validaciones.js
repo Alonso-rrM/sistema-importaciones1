@@ -128,10 +128,12 @@ export const damDelCda = (cda) => validarNumeroDam(cda.split('-').slice(0, 4).jo
 /**
  * N° de documento de un gasto (misma regla que routers/finanzas.py):
  * - concepto del Estado (clase aduanera tributo, percepción u OMC) -> C.D.A.;
+ * - tipo de comprobante de número libre (p. ej. Documento de Cobranza) -> se guarda tal como se digita;
  * - si no, proveedor nacional -> comprobante SERIE-CORRELATIVO; del exterior o el Estado -> texto libre.
  */
-export function validarDocumentoGasto({ categoria, claseAduanera }, texto) {
+export function validarDocumentoGasto({ categoria, claseAduanera, exigeFormato = true }, texto) {
   if (claseAduanera && claseAduanera !== CLASE_ADUANERA.NINGUNA) return validarCda(texto);
+  if (exigeFormato === false) return valido(limpiarTexto(texto) || null);   // tipo de comprobante de número libre
   if (categoria === CATEGORIA_PROVEEDOR.INTERNACIONAL || categoria === CATEGORIA_PROVEEDOR.ESTADO_O_TRIBUTO) {
     return valido(limpiarTexto(texto) || null);
   }

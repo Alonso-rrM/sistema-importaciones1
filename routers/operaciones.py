@@ -602,7 +602,7 @@ def obtener_datos_liquidacion_contenedor(id_maestro: int, db: Session, tc_ref: D
                 "tipo_doc_nombre": g.tipo_doc_rel.nombre_documento if g.tipo_doc_rel else "-",
                 "numero_documento": g.numero_documento or "-",
                 "concepto_nombre": g.concepto_rel.nombre if g.concepto_rel else "-",
-                "fecha_vencimiento": str(g.fecha_vencimiento) if g.fecha_vencimiento else None,
+                "fecha_emision": str(g.fecha_emision) if g.fecha_emision else None,
                 "moneda": moneda_g,
                 "monto_original": float(monto_orig),
                 "total_pagado": float(total_pagado),
@@ -614,7 +614,7 @@ def obtener_datos_liquidacion_contenedor(id_maestro: int, db: Session, tc_ref: D
             })
 
     orden_etapas = {TipoGasto.FIJO_DESPACHO: 1, TipoGasto.POST_LEVANTE: 2, TipoGasto.EXTRAORDINARIO: 3}
-    gastos_list.sort(key=lambda x: (orden_etapas.get(x["tipo_gasto"], 99), x["fecha_vencimiento"] or "", x["id_gasto"]))
+    gastos_list.sort(key=lambda x: (orden_etapas.get(x["tipo_gasto"], 99), x["fecha_emision"] or "", x["id_gasto"]))
 
     saldo_usd = max(Decimal("0.00"), total_usd_orig - total_usd_pagado)
     saldo_pen = max(Decimal("0.00"), total_pen_orig - total_pen_pagado)

@@ -207,6 +207,13 @@ export const COMPROBANTES = {
         { valor: -1, etiqueta: '-1 (Resta al costo - Notas de Crédito, Devoluciones)' },
       ],
       ayuda: 'Indica si el documento suma al costo del contenedor o lo descuenta.' },
+    { nombre: 'exige_formato_comprobante', etiqueta: 'Formato del número', tipo: 'seleccion', requerido: true,
+      valorInicial: true, convertir: (v) => v === true || v === 'true',
+      opciones: [
+        { valor: true, etiqueta: 'SERIE-NÚMERO (ej. F001-00000123) - facturas, boletas' },
+        { valor: false, etiqueta: 'Libre (se guarda tal como se digita) - ej. Documento de Cobranza' },
+      ],
+      ayuda: 'Con proveedor nacional, el sistema exige SERIE-NÚMERO salvo que el tipo sea de número libre.' },
   ],
   buscarEn: ['nombre_documento'],
   tarjeta: { insignias: [(r) => `Mult: ${r.multiplicador_financiero > 0 ? '+1' : '-1'}`] },

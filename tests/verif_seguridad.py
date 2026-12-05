@@ -1043,6 +1043,50 @@ chk("P2", "Un gasto que perdió su proveedor no tumba las listas (gastos, liquid
     and r_p2d.status_code == 200 and r_p2e.status_code == 200,
     f"lista={r_p2a.status_code} liquidación={r_p2b.status_code} excel={r_p2c.status_code} borrar gasto={r_p2d.status_code} {det(r_p2d)[:40]} borrar DAM={r_p2e.status_code} {det(r_p2e)[:40]}")
 
+# ==========================================
+# Q) DOCUMENTO DE COBRANZA (número libre) Y FECHA DE EMISIÓN
+# ==========================================
+print("\n=========== Q) DOCUMENTO DE COBRANZA Y FECHA DE EMISIÓN ===========")
+tipo_cob = c.post("/tipos-documento/", json={"nombre_documento": "DOC COBRANZA Q1", "multiplicador_financiero": 1, "exige_formato_comprobante": False}, headers=H["admin"]).json()
+prov_q = c.post("/proveedores/", json={"nombre": "NAVIERA Q1 SAC", "ruc": ruc_valido("2063000001")}, headers=H["logi"]).json()   # proveedor NACIONAL
+m_q = mk_maestro("F-Q1"); d_q = mk_dam(m_q, "DAM-Q1")
+def gasto_q(tipo, numero, **extra):
+    return c.post("/gastos/", json={"id_dam": d_q, "id_concepto": c_otro.id_concepto, "id_proveedor": prov_q["id_proveedor"],
+                                     "id_tipo_doc": tipo, "monto_original": "87", "moneda": "USD", "numero_documento": numero, **extra}, headers=H["logi"])
+r_q1a = gasto_q(tipo_cob["id_tipo_doc"], " LIMA261100260 ")
+r_q1b = gasto_q(doc.id_tipo_doc, "LIMA261100261")                       # FACTURA sigue exigiendo SERIE-NÚMERO
+r_q1c = gasto_q(doc.id_tipo_doc, "F001-9")
+r_q1d = c.put(f"/gastos/{r_q1c.json().get('id_gasto')}", json={"id_tipo_doc": tipo_cob["id_tipo_doc"], "numero_documento": "LIMA261100262"}, headers=H["logi"])
+chk("Q1", "Documento de cobranza (tipo de número libre): acepta LIMA261100260 aunque el proveedor sea nacional; la factura sigue exigiendo SERIE-NÚMERO; se puede cambiar de tipo al editar",
+    r_q1a.status_code == 200 and r_q1a.json().get("numero_documento") == "LIMA261100260" and r_q1b.status_code == 422
+    and r_q1c.status_code == 200 and r_q1d.status_code == 200 and r_q1d.json().get("numero_documento") == "LIMA261100262",
+    f"{r_q1a.status_code} {r_q1a.json().get('numero_documento')} / {r_q1b.status_code} / {r_q1c.status_code} / {r_q1d.status_code}")
+
+# Fecha de emisión y antigüedad de la deuda
+hoy_q = datetime.date.today()
+g_viejo = gasto_q(doc.id_tipo_doc, "F009-1", fecha_emision=str(hoy_q - datetime.timedelta(days=40))).json()
+g_medio = gasto_q(doc.id_tipo_doc, "F009-2", fecha_emision=str(hoy_q - datetime.timedelta(days=15))).json()
+g_nuevo = gasto_q(doc.id_tipo_doc, "F009-3", fecha_emision=str(hoy_q - datetime.timedelta(days=2))).json()
+g_pagado_q = gasto_q(doc.id_tipo_doc, "F009-4", fecha_emision=str(hoy_q - datetime.timedelta(days=60))).json()
+v_q = mk_voucher(200, num="OP-Q1"); pagar2(g_pagado_q["id_gasto"], v_q["id_voucher"], 87, "USD")
+def ids_antiguedad(tramo):
+    r = c.get("/gastos/", params={"antiguedad": tramo, "limit": 100}, headers=H["logi"])
+    return {g["id_gasto"] for g in r.json().get("data", [])}, r.status_code
+mas30, s1 = ids_antiguedad("MAS_DE_30_DIAS"); medio, s2 = ids_antiguedad("DE_8_A_30_DIAS"); hasta7, s3 = ids_antiguedad("HASTA_7_DIAS")
+r_q2e = c.get("/gastos/", params={"antiguedad": "VENCIDOS"}, headers=H["logi"])
+chk("Q2", "Fecha de emisión se guarda y filtra la antigüedad de la deuda pendiente (más de 30 / 8 a 30 / hasta 7 días); lo pagado no cuenta; valor inválido -> 422",
+    g_viejo["fecha_emision"] == str(hoy_q - datetime.timedelta(days=40)) and g_viejo["id_gasto"] in mas30 and g_viejo["id_gasto"] not in medio
+    and g_medio["id_gasto"] in medio and g_nuevo["id_gasto"] in hasta7 and g_pagado_q["id_gasto"] not in mas30
+    and (s1, s2, s3) == (200, 200, 200) and r_q2e.status_code == 422,
+    f"viejo en +30={g_viejo['id_gasto'] in mas30} medio={g_medio['id_gasto'] in medio} nuevo={g_nuevo['id_gasto'] in hasta7} pagado fuera={g_pagado_q['id_gasto'] not in mas30} / inválido={r_q2e.status_code}")
+
+r_q3 = c.get("/reportes/analytics-cockpit", headers=H["admin"])
+sem = (r_q3.json() or {}).get("semaforo_tesoreria", {}).get("usd", {}) if r_q3.status_code == 200 else {}
+chk("Q3", "El semáforo de Tesorería informa la deuda por antigüedad desde la emisión (tres tramos y total)",
+    r_q3.status_code == 200 and {"HASTA_7_DIAS", "DE_8_A_30_DIAS", "MAS_DE_30_DIAS", "total_deuda"} <= set(sem)
+    and float(sem.get("MAS_DE_30_DIAS", 0)) >= 87 and float(sem.get("total_deuda", 0)) >= float(sem.get("MAS_DE_30_DIAS", 0)),
+    f"{r_q3.status_code} {sem}")
+
 fallas = [x for x in R if not x[2]]
 print(f"\nRESUMEN TOTAL: {len(R)-len(fallas)}/{len(R)} pruebas pasan." + (" Fallan: " + ", ".join(x[0] for x in fallas) if fallas else ""))
 

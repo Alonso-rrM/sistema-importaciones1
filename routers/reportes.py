@@ -1,12 +1,12 @@
 from typing import Optional
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, joinedload
 
 import models
-from domain.finanzas import amortizacion_de_pago, total_amortizado
+from domain.finanzas import amortizacion_de_pago, dias_de_antiguedad, total_amortizado, tramo_de_antiguedad
 from dependencies import get_db, get_current_user
 from services.excel_exporter import generar_excel_sabana_global
 from constantes import (
@@ -17,6 +17,7 @@ from constantes import (
     Moneda,
     StatusLlegada,
     TipoGasto,
+    TramoAntiguedad,
 )
 
 router = APIRouter(prefix="/reportes", tags=["Reportes"])
@@ -33,7 +34,7 @@ def obtener_analytics_cockpit(
     """
     Retorna los datos agregados para el Cockpit Ejecutivo de Analítica:
     1. Pipeline del Embudo Logístico (En Tránsito -> En Puerto -> En Almacén -> Con Levante).
-    2. Semáforo de Tesorería (Vencidos vs Por Vencer 7D vs Al Día en USD y PEN).
+    2. Semáforo de Tesorería: deuda pendiente por antigüedad desde la emisión (hasta 7, 8 a 30, más de 30 días) en USD y PEN.
     3. Distribución de Gastos por Etapa Operativa (Fijos vs Post vs Extraordinarios).
     """
     try:
@@ -116,8 +117,9 @@ def obtener_analytics_cockpit(
     gastos = g_query.all()
 
     # Acumuladores del Semáforo de Deuda
-    semaforo_usd = {"vencidos": Decimal("0.00"), "por_vencer_7d": Decimal("0.00"), "al_dia": Decimal("0.00"), "total_deuda": Decimal("0.00")}
-    semaforo_pen = {"vencidos": Decimal("0.00"), "por_vencer_7d": Decimal("0.00"), "al_dia": Decimal("0.00"), "total_deuda": Decimal("0.00")}
+    # Antigüedad de la deuda pendiente (desde la emisión del documento): una clave por TramoAntiguedad
+    semaforo_usd = {**{tramo.value: Decimal("0.00") for tramo in TramoAntiguedad}, "total_deuda": Decimal("0.00")}
+    semaforo_pen = {**{tramo.value: Decimal("0.00") for tramo in TramoAntiguedad}, "total_deuda": Decimal("0.00")}
 
     # Acumuladores de Universos de Gasto
     etapas = {
@@ -125,8 +127,6 @@ def obtener_analytics_cockpit(
         TipoGasto.POST_LEVANTE: {"usd": Decimal("0.00"), "pen": Decimal("0.00")},
         TipoGasto.EXTRAORDINARIO: {"usd": Decimal("0.00"), "pen": Decimal("0.00")}
     }
-
-    limite_7d = hoy + timedelta(days=7)
 
     for g in gastos:
         monto_orig = Decimal(str(g.monto_original)) if g.monto_original else Decimal("0.00")
@@ -153,15 +153,8 @@ def obtener_analytics_cockpit(
             sem_target = semaforo_usd if moneda_g == Moneda.USD else semaforo_pen
             sem_target["total_deuda"] += saldo
 
-            if g.fecha_vencimiento:
-                if g.fecha_vencimiento < hoy:
-                    sem_target["vencidos"] += saldo
-                elif g.fecha_vencimiento <= limite_7d:
-                    sem_target["por_vencer_7d"] += saldo
-                else:
-                    sem_target["al_dia"] += saldo
-            else:
-                sem_target["al_dia"] += saldo
+            tramo = tramo_de_antiguedad(dias_de_antiguedad(g.fecha_emision, g.created_at, hoy))
+            sem_target[tramo.value] += saldo
 
     # Calcular equivalentes en USD para las etapas
     distribucion_etapas = {}
@@ -230,7 +223,7 @@ def exportar_sabana_liquidaciones(
     gastos = query.order_by(
         models.MaestroImportacion.numero_factura.asc(),
         models.DetalleDam.numero_de_dam.asc(),
-        models.RegistroGasto.fecha_vencimiento.asc(),
+        models.RegistroGasto.fecha_emision.asc(),
         models.RegistroGasto.id_gasto.asc()
     ).all()
 
@@ -281,7 +274,7 @@ def exportar_sabana_liquidaciones(
             "numero_documento": g.numero_documento or "-",
             "concepto_nombre": g.concepto_rel.nombre if g.concepto_rel else "-",
             "observaciones": g.observaciones or "-",
-            "fecha_vencimiento": g.fecha_vencimiento if g.fecha_vencimiento else None,
+            "fecha_emision": g.fecha_emision if g.fecha_emision else None,
             "moneda": moneda_g,
             "monto_original": float(monto_orig),
             "total_pagado": float(total_pagado),

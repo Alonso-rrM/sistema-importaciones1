@@ -3,14 +3,14 @@
 import { Building2, Search, Settings } from 'lucide-react';
 import Paginador from '../../components/Paginador';
 
-import { ESTADO_PAGO, MONEDA, TIPO_GASTO } from '../../constants';
+import { ESTADO_PAGO, MONEDA, TIPO_GASTO, TRAMO_ANTIGUEDAD } from '../../constants';
 
 export default function BandejaGastos({
   gastos, isLoading, selectedId, onSeleccionar, filtros, opcionesConceptos, opcionesProveedores,
   page, setPage, limit, setLimit, totalPages, totalRegistros,
 }) {
   const {
-    searchTerm, setSearchTerm, estadoFiltro, setEstadoFiltro, monedaFiltro, setMonedaFiltro, tipoGastoFiltro, setTipoGastoFiltro, conceptoFiltro, setConceptoFiltro, proveedorFiltro, setProveedorFiltro, vencimientoFiltro, setVencimientoFiltro, mostrarFiltros, setMostrarFiltros, limpiarFiltros, hayFiltrosActivos,
+    searchTerm, setSearchTerm, estadoFiltro, setEstadoFiltro, monedaFiltro, setMonedaFiltro, tipoGastoFiltro, setTipoGastoFiltro, conceptoFiltro, setConceptoFiltro, proveedorFiltro, setProveedorFiltro, antiguedadFiltro, setAntiguedadFiltro, mostrarFiltros, setMostrarFiltros, limpiarFiltros, hayFiltrosActivos,
   } = filtros;
   return (
     <section className="lg:col-span-5 flex flex-col bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl min-h-0">
@@ -88,15 +88,16 @@ export default function BandejaGastos({
                 </select>
               </div>
               <div>
-                <label className="block text-slate-500 uppercase font-bold text-[9px] mb-0.5">Vencimiento</label>
+                <label className="block text-slate-500 uppercase font-bold text-[9px] mb-0.5">Antigüedad de la deuda</label>
                 <select 
-                  value={vencimientoFiltro} 
-                  onChange={e => { setVencimientoFiltro(e.target.value); setPage(1); }}
+                  value={antiguedadFiltro} 
+                  onChange={e => { setAntiguedadFiltro(e.target.value); setPage(1); }}
                   className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-200 text-[10px]"
                 >
                   <option value="">Todos</option>
-                  <option value="VENCIDOS">🚨 Vencidos</option>
-                  <option value="POR_VENCER_7D">⏳ Próximos 7 días</option>
+                  <option value={TRAMO_ANTIGUEDAD.HASTA_7_DIAS}>Hasta 7 días</option>
+                  <option value={TRAMO_ANTIGUEDAD.DE_8_A_30_DIAS}>De 8 a 30 días</option>
+                  <option value={TRAMO_ANTIGUEDAD.MAS_DE_30_DIAS}>Más de 30 días</option>
                 </select>
               </div>
               <div>

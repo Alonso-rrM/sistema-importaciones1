@@ -20,7 +20,7 @@ ROTULOS = {
     "id_gasto": "Gasto", "banco_id": "Banco", "voucher_id": "Voucher",
     "numero_de_dam": "N° de DAM", "serie": "Serie", "canal_control": "Canal de control",
     "monto_valor_provisional_usd": "Monto garantizado (USD)", "estado_dam": "Estado de la DAM",
-    "numero_documento": "N° de documento", "fecha_vencimiento": "Fecha de vencimiento",
+    "numero_documento": "N° de documento", "fecha_emision": "Fecha de emisión",
     "monto_original": "Monto", "moneda": "Moneda", "observaciones": "Observaciones",
     "numero_operacion": "N° de operación", "monto_total": "Monto del voucher",
     "fecha_transferencia": "Fecha de transferencia", "importe": "Importe", "tipo_cambio": "Tipo de cambio",

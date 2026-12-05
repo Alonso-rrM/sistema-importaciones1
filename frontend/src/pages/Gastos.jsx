@@ -32,7 +32,7 @@ const FORM_VACIO = Object.freeze({
   id_proveedor: null,
   id_tipo_doc: null,
   numero_documento: '',
-  fecha_vencimiento: '',
+  fecha_emision: '',
   monto_original: '',
   moneda: MONEDA.USD,
   observaciones: '',
@@ -64,7 +64,7 @@ const consultarCatalogos = () => Promise.all([
   opcionesMaestros: lista(maestros).map((m) => ({ value: m.id_maestro, label: `Factura: ${m.numero_factura}`, idAgente: m.id_agente })),
   opcionesConceptos: lista(conceptos).map((c) => ({ value: c.id_concepto, label: c.nombre, claseAduanera: c.clase_aduanera })),
   opcionesProveedores: lista(proveedores).map(etiquetaProveedor),
-  opcionesTiposDoc: lista(tiposDoc).map((t) => ({ value: t.id_tipo_doc, label: t.nombre_documento })),
+  opcionesTiposDoc: lista(tiposDoc).map((t) => ({ value: t.id_tipo_doc, label: t.nombre_documento, exigeFormato: t.exige_formato_comprobante !== false })),
 }));
 
 const formDesdeGasto = (gasto, damsRaw) => {
@@ -76,7 +76,7 @@ const formDesdeGasto = (gasto, damsRaw) => {
     id_proveedor: gasto.id_proveedor,
     id_tipo_doc: gasto.id_tipo_doc,
     numero_documento: gasto.numero_documento || '',
-    fecha_vencimiento: gasto.fecha_vencimiento ? String(gasto.fecha_vencimiento).slice(0, 10) : '',
+    fecha_emision: gasto.fecha_emision ? String(gasto.fecha_emision).slice(0, 10) : '',
     monto_original: String(gasto.monto_original ?? ''),
     moneda: gasto.moneda || MONEDA.USD,
     observaciones: gasto.observaciones || '',
@@ -124,7 +124,7 @@ const Gastos = () => {
   const [tipoGastoFiltro, setTipoGastoFiltro] = useState('');
   const [conceptoFiltro, setConceptoFiltro] = useState('');
   const [proveedorFiltro, setProveedorFiltro] = useState('');
-  const [vencimientoFiltro, setVencimientoFiltro] = useState('');
+  const [antiguedadFiltro, setAntiguedadFiltro] = useState('');
   const [mostrarFiltros, setMostrarFiltros] = useState(false);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
@@ -136,10 +136,10 @@ const Gastos = () => {
     setTipoGastoFiltro('');
     setConceptoFiltro('');
     setProveedorFiltro('');
-    setVencimientoFiltro('');
+    setAntiguedadFiltro('');
     setPage(1);
   };
-  const hayFiltrosActivos = !!(searchTerm || estadoFiltro || monedaFiltro || tipoGastoFiltro || conceptoFiltro || proveedorFiltro || vencimientoFiltro);
+  const hayFiltrosActivos = !!(searchTerm || estadoFiltro || monedaFiltro || tipoGastoFiltro || conceptoFiltro || proveedorFiltro || antiguedadFiltro);
 
   // Parámetros comunes de la bandeja y de la exportación a Excel
   const parametrosFiltro = useMemo(() => ({
@@ -149,8 +149,8 @@ const Gastos = () => {
     tipo_gasto: tipoGastoFiltro || undefined,
     id_concepto: conceptoFiltro || undefined,
     id_proveedor: proveedorFiltro || undefined,
-    vencimiento: vencimientoFiltro || undefined,
-  }), [debouncedSearch, estadoFiltro, monedaFiltro, tipoGastoFiltro, conceptoFiltro, proveedorFiltro, vencimientoFiltro]);
+    antiguedad: antiguedadFiltro || undefined,
+  }), [debouncedSearch, estadoFiltro, monedaFiltro, tipoGastoFiltro, conceptoFiltro, proveedorFiltro, antiguedadFiltro]);
 
   // ----- Lista de gastos -----
   const consultarGastos = useCallback(
@@ -248,11 +248,14 @@ const Gastos = () => {
     const documentoCambio = viewMode === MODO.NUEVO
       || String(form.numero_documento ?? '').trim() !== (selectedGasto?.numero_documento ?? '')
       || form.id_proveedor !== selectedGasto?.id_proveedor
-      || form.id_concepto !== selectedGasto?.id_concepto;
+      || form.id_concepto !== selectedGasto?.id_concepto
+      || form.id_tipo_doc !== selectedGasto?.id_tipo_doc;
     const proveedor = opcionesProveedores.find((p) => p.value === form.id_proveedor);
     const concepto = opcionesConceptos.find((c) => c.value === form.id_concepto);
+    const tipoDoc = opcionesTiposDoc.find((t) => t.value === form.id_tipo_doc);
     const documento = documentoCambio
-      ? validarDocumentoGasto({ categoria: proveedor?.categoria, claseAduanera: concepto?.claseAduanera }, form.numero_documento)
+      ? validarDocumentoGasto({ categoria: proveedor?.categoria, claseAduanera: concepto?.claseAduanera,
+        exigeFormato: tipoDoc?.exigeFormato }, form.numero_documento)
       : { valor: form.numero_documento || null, error: null };
     const error = monto.error || documento.error;
     if (error) {
@@ -272,7 +275,7 @@ const Gastos = () => {
         id_proveedor: parseInt(form.id_proveedor, 10),
         id_tipo_doc: parseInt(form.id_tipo_doc, 10),
         numero_documento: documento.valor,
-        fecha_vencimiento: form.fecha_vencimiento || null,
+        fecha_emision: form.fecha_emision || null,
         // El monto viaja como texto: el backend lo lee como Decimal, sin errores de coma flotante
         monto_original: monto.valor,
         moneda: form.moneda || MONEDA.USD,
@@ -308,7 +311,7 @@ const Gastos = () => {
   const filtros = {
     searchTerm, setSearchTerm, estadoFiltro, setEstadoFiltro, monedaFiltro, setMonedaFiltro,
     tipoGastoFiltro, setTipoGastoFiltro, conceptoFiltro, setConceptoFiltro, proveedorFiltro, setProveedorFiltro,
-    vencimientoFiltro, setVencimientoFiltro, mostrarFiltros, setMostrarFiltros, limpiarFiltros, hayFiltrosActivos,
+    antiguedadFiltro, setAntiguedadFiltro, mostrarFiltros, setMostrarFiltros, limpiarFiltros, hayFiltrosActivos,
   };
 
   return (

@@ -184,6 +184,8 @@ class CatConceptoPagoUpdate(BaseModel):
 class CatalogoDocumentoPagoBase(BaseModel):
     nombre_documento: str
     multiplicador_financiero: int
+    # True: el número del documento debe ser SERIE-NÚMERO (facturas, boletas). False: número libre (cobranza, recibos)
+    exige_formato_comprobante: bool = True
 
 class CatalogoDocumentoPagoCreate(CatalogoDocumentoPagoBase):
     nombre_documento: Annotated[TextoObligatorio, Field(max_length=50)]
@@ -191,6 +193,7 @@ class CatalogoDocumentoPagoCreate(CatalogoDocumentoPagoBase):
 class CatalogoDocumentoPagoUpdate(BaseModel):
     nombre_documento: Optional[Annotated[TextoObligatorio, Field(max_length=50)]] = None
     multiplicador_financiero: Optional[int] = None
+    exige_formato_comprobante: Optional[bool] = None
 
 class CatalogoDocumentoPago(CatalogoDocumentoPagoBase):
     id_tipo_doc: int
@@ -366,7 +369,7 @@ class RegistroGastoCreate(BaseModel):
     id_proveedor: int
     id_tipo_doc: int
     numero_documento: texto_opcional(50) = None   # formato según el proveedor (routers/finanzas.py)
-    fecha_vencimiento: Optional[date] = None
+    fecha_emision: Optional[date] = None   # fecha de emisión del documento
     monto_original: MontoPositivo
     moneda: Moneda = Moneda.USD
     observaciones: TextoOpcional = None
@@ -420,7 +423,7 @@ class RegistroGastoUpdate(BaseModel):
     id_proveedor: int | None = None
     id_tipo_doc: int | None = None
     numero_documento: texto_opcional(50) = None
-    fecha_vencimiento: date | None = None
+    fecha_emision: date | None = None
     monto_original: Decimal | None = Field(default=None, gt=0, max_digits=15, decimal_places=2)
     moneda: Moneda | None = None
     observaciones: TextoOpcional = None
@@ -658,7 +661,7 @@ class GastoEliminadoResponse(AuditoriaBaseResponse):
     id_proveedor: Optional[int] = None
     id_tipo_doc: Optional[int] = None
     numero_documento: Optional[str] = None
-    fecha_vencimiento: Optional[date] = None
+    fecha_emision: Optional[date] = None   # fecha de emisión del documento
     observaciones: Optional[str] = None
 
 class PagoEliminadoResponse(AuditoriaBaseResponse):

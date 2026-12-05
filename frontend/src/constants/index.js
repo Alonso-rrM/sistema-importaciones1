@@ -92,6 +92,13 @@ export const CATEGORIA_PROVEEDOR = Object.freeze({
   ESTADO_O_TRIBUTO: 'ESTADO_O_TRIBUTO',   // SUNAT y demás entidades del Estado
 });
 
+/** Antigüedad de una deuda pendiente desde la emisión del documento (filtro de Gastos y semáforo de Tesorería). */
+export const TRAMO_ANTIGUEDAD = Object.freeze({
+  HASTA_7_DIAS: 'HASTA_7_DIAS',
+  DE_8_A_30_DIAS: 'DE_8_A_30_DIAS',
+  MAS_DE_30_DIAS: 'MAS_DE_30_DIAS',
+});
+
 /** Papel del concepto en el despacho aduanero. Lo usa el backend para decidir levantes. */
 export const CLASE_ADUANERA = Object.freeze({
   NINGUNA: 'NINGUNA',

@@ -65,7 +65,9 @@ ETIQUETAS_CAMPOS = {
     "numero_documento": "N° de Documento",
     "monto_original": "Monto Original",
     "moneda": "Moneda",
-    "fecha_vencimiento": "Fecha de Vencimiento",
+    "fecha_vencimiento": "Fecha de Vencimiento",   # cambios antiguos (ya no existe)
+    "fecha_emision": "Fecha de Emisión del Documento",
+    "exige_formato_comprobante": "Exige formato de comprobante",
     "estado_pago": "Estado de Pago",
     "observaciones": "Observaciones",
     # Pago (RegistroPago)
@@ -141,7 +143,7 @@ ORDEN_PREFERIDO_CAMPOS = [
     "status_llegada", "estado_documentario", "estado_levante", "fecha_levante_maestro", "fecha_recepcion_almacen",
     "tipo_valor", "documento_transporte", "fecha_embarque", "fecha_arribo",
     "fob_usd", "flete_usd", "cfr_usd", "venta_sucesiva",
-    "estado_pago", "fecha_pago", "fecha_vencimiento", "fecha_transferencia",
+    "estado_pago", "fecha_pago", "fecha_vencimiento", "fecha_emision", "fecha_transferencia",
     "nombre", "nombre_documento", "ubicacion", "ruc", "categoria", "tipo_gasto", "clase_aduanera", "descripcion",
     "username", "email", "id_rol", "is_active", "hashed_password",
     "fecha", "precio_compra", "precio_venta",

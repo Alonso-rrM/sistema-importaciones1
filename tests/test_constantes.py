@@ -37,6 +37,7 @@ VALORES_ESPERADOS = {
     ],
     "CategoriaProveedor": ["NACIONAL", "INTERNACIONAL", "ESTADO_O_TRIBUTO"],
     "ClaseAduanera": ["NINGUNA", "TRIBUTO", "PERCEPCION", "OMC"],
+    "TramoAntiguedad": ["HASTA_7_DIAS", "DE_8_A_30_DIAS", "MAS_DE_30_DIAS"],
     "TipoGasto": ["FIJO_DESPACHO", "POST_LEVANTE", "EXTRAORDINARIO"],
     "AccionAuditoria": [
         "CREACION GASTO", "CREACION PAGO", "EDICION FECHA PAGO", "REGISTRO TIPO CAMBIO", "CORRECCION TIPO CAMBIO",
@@ -148,7 +149,7 @@ def test_las_constantes_del_frontend_son_identicas_a_las_del_backend():
         "TIPO_VALOR": C.TipoValor, "ESTADO_DOCUMENTARIO": C.EstadoDocumentario, "ESTADO_LEVANTE": C.EstadoLevante,
         "STATUS_LLEGADA": C.StatusLlegada, "CANAL_CONTROL": C.CanalControl, "ESTADO_DAM": C.EstadoDam,
         "CATEGORIA_PROVEEDOR": C.CategoriaProveedor, "TIPO_GASTO": C.TipoGasto,
-        "CLASE_ADUANERA": C.ClaseAduanera,
+        "CLASE_ADUANERA": C.ClaseAduanera, "TRAMO_ANTIGUEDAD": C.TramoAntiguedad,
     }
     frontend = _constantes_frontend()
     assert set(frontend) == set(equivalencias)

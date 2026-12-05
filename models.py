@@ -1,6 +1,7 @@
 import datetime
 # Agregamos 'Boolean' a las importaciones para el ZAJUSTE
 from sqlalchemy import Column, Integer, String, Numeric, Date, ForeignKey, DateTime, Text, Boolean, JSON, Index
+from sqlalchemy import true as sa_true
 from sqlalchemy.orm import backref, relationship
 from database import Base
 from constantes import (
@@ -25,8 +26,11 @@ class CatalogoDocumentoPago(Base):
     id_tipo_doc = Column(Integer, primary_key=True, index=True)
     nombre_documento = Column(String(50), unique=True, nullable=False)
     multiplicador_financiero = Column(Integer, nullable=False)
+    # True: el número debe tener formato de comprobante peruano (SERIE-NÚMERO: facturas, boletas, notas).
+    # False: número libre (documento de cobranza de la naviera, recibos, etc.).
+    exige_formato_comprobante = Column(Boolean, nullable=False, default=True, server_default=sa_true())
     estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
-    
+
     gastos = relationship("RegistroGasto", back_populates="tipo_doc_rel", passive_deletes="all")
 
 # [NUEVO] Historial automatizado de SUNAT
@@ -192,7 +196,7 @@ class DetalleDam(Base):
 class RegistroGasto(Base):
     __tablename__ = "registro_gastos"
     __table_args__ = (
-        Index("idx_gasto_vencimiento_id", "fecha_vencimiento", "id_gasto"),
+        Index("idx_gasto_emision_id", "fecha_emision", "id_gasto"),
         Index("idx_gasto_dam_created", "id_dam", "created_at"),
     )
     id_gasto = Column(Integer, primary_key=True, index=True)
@@ -208,7 +212,7 @@ class RegistroGasto(Base):
     id_proveedor = Column(Integer, ForeignKey("cat_proveedores.id_proveedor"))
     id_tipo_doc = Column(Integer, ForeignKey("catalogo_documentos_pago.id_tipo_doc"))
     numero_documento = Column(String(50))
-    fecha_vencimiento = Column(Date)
+    fecha_emision = Column(Date)   # fecha de emisión del documento (factura, cobranza, C.D.A.)
     observaciones = Column(Text, nullable=True)
 
     dam = relationship("DetalleDam", back_populates="gastos")
@@ -354,7 +358,7 @@ class GastoEliminado(AuditoriaMixin, Base):
     id_proveedor = Column(Integer)
     id_tipo_doc = Column(Integer)
     numero_documento = Column(String(50))
-    fecha_vencimiento = Column(Date)
+    fecha_emision = Column(Date)   # fecha de emisión del documento (factura, cobranza, C.D.A.)
     observaciones = Column(Text, nullable=True)
 
 class PagoEliminado(AuditoriaMixin, Base):

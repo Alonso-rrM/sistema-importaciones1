@@ -52,8 +52,10 @@ export default function ModalNuevoGasto({
     const monto = validarMonto(gasto.monto_original);
     const proveedor = opcionesProveedores.find((p) => String(p.id_proveedor) === String(gasto.id_proveedor));
     const concepto = opcionesConceptos.find((c) => String(c.id_concepto) === String(gasto.id_concepto));
+    const tipoDoc = opcionesTiposDoc.find((t) => String(t.id_tipo_doc) === String(gasto.id_tipo_doc));
     const documento = validarDocumentoGasto(
-      { categoria: proveedor?.categoria, claseAduanera: concepto?.clase_aduanera }, gasto.numero_documento);
+      { categoria: proveedor?.categoria, claseAduanera: concepto?.clase_aduanera,
+        exigeFormato: tipoDoc?.exige_formato_comprobante }, gasto.numero_documento);
     const error = monto.error || documento.error;
     if (error) {
       avisar(error, 'advertencia');

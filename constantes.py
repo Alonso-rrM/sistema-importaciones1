@@ -129,6 +129,16 @@ class CategoriaProveedor(StrEnum):
     ESTADO_O_TRIBUTO = "ESTADO_O_TRIBUTO"   # SUNAT y demás entidades del Estado
 
 
+class TramoAntiguedad(StrEnum):
+    """
+    Antigüedad de una deuda pendiente, contada desde la fecha de emisión del documento (o desde el registro
+    del gasto si no se indicó). Lo usan el semáforo de Tesorería, el filtro de Gastos y los Excel.
+    """
+    HASTA_7_DIAS = "HASTA_7_DIAS"
+    DE_8_A_30_DIAS = "DE_8_A_30_DIAS"
+    MAS_DE_30_DIAS = "MAS_DE_30_DIAS"
+
+
 class ClaseAduanera(StrEnum):
     """
     Papel del concepto en el despacho aduanero (cat_conceptos_pagos.clase_aduanera).

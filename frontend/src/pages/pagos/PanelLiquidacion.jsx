@@ -266,11 +266,11 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
             </div>
 
             <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Vencimiento</span>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Emisión del documento</span>
               <div className="mt-1 font-mono text-sm text-slate-200">
-                {selectedGasto.fecha_vencimiento || 'Inmediato'}
+                {selectedGasto.fecha_emision || 'Sin fecha'}
               </div>
-              <span className="text-[10px] text-slate-500 mt-0.5 block">Término de crédito</span>
+              <span className="text-[10px] text-slate-500 mt-0.5 block">Fecha impresa en el documento</span>
             </div>
           </div>
 

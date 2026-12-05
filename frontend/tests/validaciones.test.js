@@ -60,4 +60,8 @@ test('documento del gasto: C.D.A. si el concepto es del Estado; si no, según el
     { valor: '118-26-10-535304-25-4-01', error: null });
   assert.ok(doc(ESTADO_O_TRIBUTO, 'F001-5', CLASE_ADUANERA.TRIBUTO).error);   // un tributo exige C.D.A.
   assert.equal(doc(undefined, 'F001-1').valor, 'F001-00000001');   // sin categoría: nacional
+  // Tipo de comprobante de número libre (Documento de Cobranza): se guarda tal como se digita
+  assert.deepEqual(validarDocumentoGasto({ categoria: NACIONAL, exigeFormato: false }, ' LIMA261100260 '),
+    { valor: 'LIMA261100260', error: null });
+  assert.ok(validarDocumentoGasto({ categoria: NACIONAL, exigeFormato: false, claseAduanera: CLASE_ADUANERA.TRIBUTO }, 'LIMA1').error);
 });

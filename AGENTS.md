@@ -208,6 +208,13 @@ GitHub Actions (`.github/workflows/ci.yml`) corre todo lo anterior en cada subid
   - N° de documento del gasto: concepto del Estado (tributo, percepción, OMC) -> C.D.A. (`118-26-10-535304-25-4-01`,
     ver sección 8); si no, proveedor nacional -> `SERIE-NÚMERO` con 8 dígitos (`F001-00000123`);
     del exterior o el Estado -> se guarda tal como se digita.
+  - Tipo de comprobante de número libre (migración `c4a7d9e1f3b8`): `CatalogoDocumentoPago.exige_formato_comprobante`
+    (por defecto sí). Si es falso (ej. `DOCUMENTO DE COBRANZA`, de las navieras: `LIMA261100260`), el número se guarda
+    tal como se digita aunque el proveedor sea nacional. Un concepto del Estado sigue exigiendo C.D.A.
+  - Fecha del gasto: se guarda `fecha_emision` (la impresa en el documento); `fecha_vencimiento` ya no existe
+    (nadie la usaba). La antigüedad de la deuda (`TramoAntiguedad`: hasta 7 días, 8 a 30, más de 30) se cuenta desde
+    la emisión o, si falta, desde el registro (`domain/finanzas.py`: `dias_de_antiguedad`, `tramo_de_antiguedad`);
+    alimenta el filtro `antiguedad` de Gastos/Pagos, el semáforo de Reportes y la sábana de liquidaciones.
   - Montos: número con punto decimal, máximo 2 decimales; FOB y flete pueden ser 0.
   - Expediente: la fecha de arribo no puede ser anterior a la de embarque.
 

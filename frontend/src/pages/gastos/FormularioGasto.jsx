@@ -200,12 +200,12 @@ export default function FormularioGasto({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
-                  Fecha Vencimiento
+                  Fecha de emisión del documento
                 </label>
                 <input 
                   type="date" 
-                  value={form.fecha_vencimiento} 
-                  onChange={(e) => setForm({ ...form, fecha_vencimiento: e.target.value })} 
+                  value={form.fecha_emision} 
+                  onChange={(e) => setForm({ ...form, fecha_emision: e.target.value })} 
                   className="w-full text-xs bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-white focus:outline-none focus:border-teal-500"
                 />
               </div>

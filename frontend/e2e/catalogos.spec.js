@@ -97,7 +97,7 @@ test('comprobantes: el multiplicador se guarda como número (-1 para notas de cr
   await page.goto('/app/comprobantes');
   await page.getByRole('button', { name: 'Nuevo Comprobante' }).first().click();
   await page.getByPlaceholder('Ej. Factura Comercial').fill('NOTA DE DEBITO UI');
-  await page.locator('form select').selectOption({ label: '-1 (Resta al costo - Notas de Crédito, Devoluciones)' });
+  await page.locator('form select').first().selectOption({ label: '-1 (Resta al costo - Notas de Crédito, Devoluciones)' });
   await page.locator('form button[type=submit]').click();
   await esperarAviso(page, 'exitosamente');
   await expect(page.getByText('Resta al Gasto (-1)').first()).toBeVisible();

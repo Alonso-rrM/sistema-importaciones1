@@ -159,3 +159,27 @@ test('si la consulta a SUNAT falla se muestra el motivo y el proveedor se puede 
   await esperarAviso(page, 'registrado exitosamente');
   expect(errores).toEqual([]);
 });
+
+test('un Documento de Cobranza de proveedor nacional acepta su número libre y guarda la fecha de emisión', async ({ page }) => {
+  const errores = vigilarErrores(page);
+  await iniciarSesion(page);
+  // La base de pruebas se crea sin migraciones: el tipo de número libre se registra por la API
+  await api(page, 'POST', '/tipos-documento/', {
+    nombre_documento: 'DOCUMENTO DE COBRANZA', multiplicador_financiero: 1, exige_formato_comprobante: false });
+  await page.goto('/app/gastos');
+  await page.getByRole('button', { name: 'Nuevo Gasto' }).first().click();
+  await elegirOpcion(page, 'Seleccione la DAM vinculada...', '118-2026-10-000001');
+  await elegirOpcion(page, 'Seleccione concepto contable...', 'FLETE LOCAL');
+  await elegirOpcion(page, 'Seleccione proveedor con RUC...', 'NAVIERA E2E');
+  await elegirOpcion(page, 'Tipo de comprobante...', 'DOCUMENTO DE COBRANZA');
+  await page.getByPlaceholder('Ej. F001-123456').fill('LIMA261100260');
+  await page.locator('form').getByPlaceholder('0.00').first().fill('87');
+  const emision = new Date(Date.now() - 40 * 86400000).toISOString().slice(0, 10);   // hace 40 días
+  await page.locator('form input[type=date]').first().fill(emision);
+  await page.getByRole('button', { name: 'Guardar Gasto' }).click();
+  await expect(page.getByText('LIMA261100260').first()).toBeVisible();
+  const respuesta = await api(page, 'GET', '/gastos/?antiguedad=MAS_DE_30_DIAS&limit=100');
+  const gastos = respuesta.data ?? respuesta;
+  expect(gastos.some((g) => g.numero_documento === 'LIMA261100260' && String(g.fecha_emision).startsWith(emision))).toBe(true);
+  expect(errores).toEqual([]);
+});

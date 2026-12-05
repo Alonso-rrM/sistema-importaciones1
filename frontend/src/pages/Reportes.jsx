@@ -71,8 +71,8 @@ const Reportes = () => {
   };
 
   const pipeline = data?.pipeline_logistico || { en_transito: 0, en_puerto: 0, en_almacen: 0, con_levante: 0, total_contenedores: 0 };
-  const semaforoUSD = data?.semaforo_tesoreria?.usd || { vencidos: 0, por_vencer_7d: 0, al_dia: 0, total_deuda: 0 };
-  const semaforoPEN = data?.semaforo_tesoreria?.pen || { vencidos: 0, por_vencer_7d: 0, al_dia: 0, total_deuda: 0 };
+  const semaforoUSD = data?.semaforo_tesoreria?.usd || { HASTA_7_DIAS: 0, DE_8_A_30_DIAS: 0, MAS_DE_30_DIAS: 0, total_deuda: 0 };
+  const semaforoPEN = data?.semaforo_tesoreria?.pen || { HASTA_7_DIAS: 0, DE_8_A_30_DIAS: 0, MAS_DE_30_DIAS: 0, total_deuda: 0 };
   const etapas = data?.distribucion_etapas || {};
 
   const totalEtapasEquiv = (etapas.FIJO_DESPACHO?.total_equiv_usd || 0) + (etapas.POST_LEVANTE?.total_equiv_usd || 0) + (etapas.EXTRAORDINARIO?.total_equiv_usd || 0);
@@ -248,15 +248,15 @@ const Reportes = () => {
 
               {/* Los 3 Semáforos en Multimoneda */}
               <div className="space-y-2 text-xs">
-                {/* Vencidos (Rojo) */}
+                {/* Más antigua (rojo) */}
                 <div className="bg-rose-950/20 border border-rose-500/30 rounded-lg p-2 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse"></span>
-                    <span className="text-[11px] font-bold text-rose-300">Vencidos (Expirados)</span>
+                    <span className="text-[11px] font-bold text-rose-300">Más de 30 días</span>
                   </div>
                   <div className="text-right font-mono">
-                    <div className="text-rose-400 font-bold">${semaforoUSD.vencidos?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.vencidos?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-rose-400 font-bold">${semaforoUSD.MAS_DE_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.MAS_DE_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
                   </div>
                 </div>
 
@@ -264,11 +264,11 @@ const Reportes = () => {
                 <div className="bg-amber-950/20 border border-amber-500/30 rounded-lg p-2 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-                    <span className="text-[11px] font-bold text-amber-300">Por Vencer (Próx. 7D)</span>
+                    <span className="text-[11px] font-bold text-amber-300">De 8 a 30 días</span>
                   </div>
                   <div className="text-right font-mono">
-                    <div className="text-amber-400 font-bold">${semaforoUSD.por_vencer_7d?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.por_vencer_7d?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-amber-400 font-bold">${semaforoUSD.DE_8_A_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.DE_8_A_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
                   </div>
                 </div>
 
@@ -276,11 +276,11 @@ const Reportes = () => {
                 <div className="bg-emerald-950/20 border border-emerald-500/30 rounded-lg p-2 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                    <span className="text-[11px] font-bold text-emerald-300">Al Día (&gt; 7 días)</span>
+                    <span className="text-[11px] font-bold text-emerald-300">Hasta 7 días</span>
                   </div>
                   <div className="text-right font-mono">
-                    <div className="text-emerald-400 font-bold">${semaforoUSD.al_dia?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.al_dia?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-emerald-400 font-bold">${semaforoUSD.HASTA_7_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.HASTA_7_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
                   </div>
                 </div>
               </div>

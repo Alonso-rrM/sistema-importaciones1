@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.orm.exc import StaleDataError
-from sqlalchemy import func
+from sqlalchemy import Date, cast, func
 
 import models
 from services.errores import error_interno, rechazar_si_invalido
@@ -23,6 +23,7 @@ from constantes import (
     AccionAuditoria,
     CategoriaProveedor,
     ClaseAduanera,
+    TramoAntiguedad,
     EstadoDocumentario,
     EstadoPago,
     EstadoRegistro,
@@ -54,17 +55,34 @@ def validar_voucher_unico(db: Session, banco_id: int, numero_operacion: str, exc
 # 1. GASTOS
 # ==========================================
 
+def _filtro_de_antiguedad(tramo: TramoAntiguedad, hoy: date):
+    """
+    Deudas PENDIENTES de un tramo de antigüedad (los mismos tramos que el semáforo de Tesorería y domain.finanzas).
+    La antigüedad cuenta desde la fecha de emisión del documento o, si no se indicó, desde el registro del gasto.
+    """
+    referencia = func.coalesce(models.RegistroGasto.fecha_emision, cast(models.RegistroGasto.created_at, Date))
+    pendiente = models.RegistroGasto.estado_pago != EstadoPago.PAGADO
+    if tramo == TramoAntiguedad.HASTA_7_DIAS:
+        return pendiente & (referencia >= hoy - timedelta(days=7))
+    if tramo == TramoAntiguedad.DE_8_A_30_DIAS:
+        return pendiente & (referencia < hoy - timedelta(days=7)) & (referencia >= hoy - timedelta(days=30))
+    return pendiente & (referencia < hoy - timedelta(days=30))
+
+
 def _numero_documento_del_gasto(proveedor: models.CatProveedor, concepto: Optional[models.CatConceptoPago],
-                                numero: Optional[str]) -> Optional[str]:
+                                tipo_doc: Optional[models.CatalogoDocumentoPago], numero: Optional[str]) -> Optional[str]:
     """
     Forma canónica del N° de documento de un gasto:
     - concepto del Estado (clase aduanera tributo, percepción u OMC) -> C.D.A. de SUNAT
       (118-26-10-535304-25-4-01): cada uno de esos gastos tiene su propio C.D.A.;
+    - tipo de documento de número libre (p. ej. DOCUMENTO DE COBRANZA de la naviera) -> el texto tal como se digitó;
     - si no, proveedor nacional -> comprobante SERIE-CORRELATIVO (F001-00000123);
       del exterior o el Estado -> el texto tal como se digitó, sin espacios sobrantes.
     """
     if concepto is not None and concepto.clase_aduanera not in (None, ClaseAduanera.NINGUNA):
         return rechazar_si_invalido(normalizar_cda, numero)
+    if tipo_doc is not None and not tipo_doc.exige_formato_comprobante:
+        return limpiar_texto(numero)
     if proveedor.categoria in (CategoriaProveedor.INTERNACIONAL, CategoriaProveedor.ESTADO_O_TRIBUTO):
         return limpiar_texto(numero)
     return rechazar_si_invalido(normalizar_comprobante, numero)
@@ -109,7 +127,8 @@ async def crear_gasto(
 
     # 2. Número de documento en su forma canónica (según el proveedor) y 3. candado anti-duplicados
     concepto = db.get(models.CatConceptoPago, gasto.id_concepto)
-    gasto.numero_documento = _numero_documento_del_gasto(proveedor, concepto, gasto.numero_documento)
+    tipo_doc = db.get(models.CatalogoDocumentoPago, gasto.id_tipo_doc)
+    gasto.numero_documento = _numero_documento_del_gasto(proveedor, concepto, tipo_doc, gasto.numero_documento)
     _rechazar_documento_repetido(db, gasto.id_proveedor, gasto.id_tipo_doc, gasto.numero_documento)
 
     # 4. Guardar en Base de Datos (Transacción Atómica ACID)
@@ -157,7 +176,7 @@ def actualizar_gasto(id_gasto: int, gasto_editado: schemas.RegistroGastoUpdate, 
 
     # Candado de Auditoría Financiera: con pagos aplicados (PARCIAL o PAGADO), solo se permite actualizar observaciones
     if db_gasto.estado_pago in (EstadoPago.PAGADO, EstadoPago.PARCIAL):
-        campos_protegidos = ["id_dam", "id_concepto", "id_proveedor", "id_tipo_doc", "numero_documento", "fecha_vencimiento", "monto_original", "moneda"]
+        campos_protegidos = ["id_dam", "id_concepto", "id_proveedor", "id_tipo_doc", "numero_documento", "fecha_emision", "monto_original", "moneda"]
         cambio_protegido = False
         for campo in campos_protegidos:
             if campo in update_data:
@@ -189,7 +208,8 @@ def actualizar_gasto(id_gasto: int, gasto_editado: schemas.RegistroGastoUpdate, 
             raise HTTPException(status_code=404, detail="El proveedor especificado no existe.")
         numero = update_data["numero_documento"] if "numero_documento" in update_data else db_gasto.numero_documento
         concepto = db.get(models.CatConceptoPago, update_data.get("id_concepto") or db_gasto.id_concepto)
-        numero = _numero_documento_del_gasto(proveedor, concepto, numero)
+        tipo_doc = db.get(models.CatalogoDocumentoPago, update_data.get("id_tipo_doc") or db_gasto.id_tipo_doc)
+        numero = _numero_documento_del_gasto(proveedor, concepto, tipo_doc, numero)
         if "numero_documento" in update_data or numero != db_gasto.numero_documento:
             update_data["numero_documento"] = numero
         _rechazar_documento_repetido(db, id_proveedor, update_data.get("id_tipo_doc") or db_gasto.id_tipo_doc,
@@ -212,7 +232,7 @@ def listar_gastos(
     tipo_gasto: Optional[str] = None,
     id_concepto: Optional[int] = None,
     id_proveedor: Optional[int] = None,
-    vencimiento: Optional[str] = None,
+    antiguedad: Optional[TramoAntiguedad] = None,   # solo deudas pendientes, desde la emisión del documento
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(get_current_user)
 ):
@@ -245,20 +265,8 @@ def listar_gastos(
     if id_proveedor:
         filtros.append(models.RegistroGasto.id_proveedor == id_proveedor)
 
-    if vencimiento:
-        hoy = date.today()
-        if vencimiento == "VENCIDOS":
-            filtros.append(
-                (models.RegistroGasto.fecha_vencimiento < hoy) &
-                (models.RegistroGasto.estado_pago != EstadoPago.PAGADO)
-            )
-        elif vencimiento == "POR_VENCER_7D":
-            limite_7d = hoy + timedelta(days=7)
-            filtros.append(
-                (models.RegistroGasto.fecha_vencimiento >= hoy) &
-                (models.RegistroGasto.fecha_vencimiento <= limite_7d) &
-                (models.RegistroGasto.estado_pago != EstadoPago.PAGADO)
-            )
+    if antiguedad:
+        filtros.append(_filtro_de_antiguedad(antiguedad, date.today()))
 
     if search:
         termino = f"%{search.strip()}%"
@@ -342,7 +350,7 @@ def listar_gastos(
             id_proveedor=g.id_proveedor,
             id_tipo_doc=g.id_tipo_doc,
             numero_documento=g.numero_documento,
-            fecha_vencimiento=g.fecha_vencimiento,
+            fecha_emision=g.fecha_emision,
             monto_original=g.monto_original,
             moneda=g.moneda,
             observaciones=g.observaciones,
@@ -377,7 +385,7 @@ def exportar_gastos_excel(
     tipo_gasto: Optional[str] = None,
     id_concepto: Optional[int] = None,
     id_proveedor: Optional[int] = None,
-    vencimiento: Optional[str] = None,
+    antiguedad: Optional[TramoAntiguedad] = None,   # solo deudas pendientes, desde la emisión del documento
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(get_current_user)
 ):
@@ -411,20 +419,8 @@ def exportar_gastos_excel(
     if id_proveedor:
         filtros.append(models.RegistroGasto.id_proveedor == id_proveedor)
 
-    if vencimiento:
-        hoy = date.today()
-        if vencimiento == "VENCIDOS":
-            filtros.append(
-                (models.RegistroGasto.fecha_vencimiento < hoy) &
-                (models.RegistroGasto.estado_pago != EstadoPago.PAGADO)
-            )
-        elif vencimiento == "POR_VENCER_7D":
-            limite_7d = hoy + timedelta(days=7)
-            filtros.append(
-                (models.RegistroGasto.fecha_vencimiento >= hoy) &
-                (models.RegistroGasto.fecha_vencimiento <= limite_7d) &
-                (models.RegistroGasto.estado_pago != EstadoPago.PAGADO)
-            )
+    if antiguedad:
+        filtros.append(_filtro_de_antiguedad(antiguedad, date.today()))
 
     if search:
         termino = f"%{search.strip()}%"
@@ -454,7 +450,7 @@ def exportar_gastos_excel(
         .order_by(
             models.MaestroImportacion.numero_factura.asc(),
             models.DetalleDam.numero_de_dam.asc(),
-            models.RegistroGasto.fecha_vencimiento.asc(),
+            models.RegistroGasto.fecha_emision.asc(),
             models.RegistroGasto.id_gasto.asc()
         )
         .all()
