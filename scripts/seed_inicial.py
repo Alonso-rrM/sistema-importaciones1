@@ -30,16 +30,7 @@ load_dotenv()
 from database import SessionLocal
 from security import get_password_hash
 import models
-
-# -----------------------------------------------------------
-# CONFIGURACION: Roles del sistema
-# -----------------------------------------------------------
-ROLES_INICIALES = [
-    {"id_rol": 1, "nombre": "SuperAdmin",   "descripcion": "Acceso total al sistema. Gestion de usuarios y configuracion."},
-    {"id_rol": 2, "nombre": "Operaciones",  "descripcion": "Gestion de maestros, DAMs y gastos logisticos."},
-    {"id_rol": 3, "nombre": "Finanzas",     "descripcion": "Gestion de pagos, vouchers y reportes financieros."},
-    {"id_rol": 4, "nombre": "Auditor",      "descripcion": "Solo lectura. Acceso a logs de auditoria y reportes."},
-]
+from constantes import DATOS_ROLES_INICIALES, Rol   # roles: los mismos que crea /setup
 
 # -----------------------------------------------------------
 # CONFIGURACION: Usuario Administrador Inicial
@@ -65,7 +56,7 @@ def run():
         # PASO 1: Crear Roles
         print("\n[1/2] Creando roles del sistema...")
         roles_creados = 0
-        for rol_data in ROLES_INICIALES:
+        for rol_data in DATOS_ROLES_INICIALES:
             existe = db.query(models.CatRol).filter(models.CatRol.id_rol == rol_data["id_rol"]).first()
             if not existe:
                 db.add(models.CatRol(**rol_data))
@@ -83,7 +74,7 @@ def run():
             print(f"   --  El usuario '{ADMIN_USERNAME}' ya existe. No se modifico.")
         else:
             admin = models.Usuario(
-                id_rol=1,
+                id_rol=Rol.SUPERADMIN,
                 username=ADMIN_USERNAME,
                 email=ADMIN_EMAIL,
                 hashed_password=get_password_hash(ADMIN_PASSWORD),
@@ -91,14 +82,14 @@ def run():
             )
             db.add(admin)
             db.commit()
-            print(f"   OK  Usuario creado exitosamente.")
+            print("   OK  Usuario creado exitosamente.")
             print(f"      Username : {ADMIN_USERNAME}")
             print(f"      Email    : {ADMIN_EMAIL}")
-            print(f"      Rol      : SuperAdmin (id_rol=1)")
+            print("      Rol      : SuperAdmin (id_rol=1)")
 
         print("\n>>> SEED COMPLETADO. Ya puedes iniciar sesion en el frontend.")
         print(f"   Username: {ADMIN_USERNAME}")
-        print(f"   Password: (la que pusiste en ADMIN_PASSWORD en .env)\n")
+        print("   Password: (la que pusiste en ADMIN_PASSWORD en .env)\n")
 
     except Exception as e:
         db.rollback()

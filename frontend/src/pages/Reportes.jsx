@@ -1,12 +1,36 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import api from '../services/api';
 import { descargarExcel } from '../utils/exportUtils';
 import { BarChart3, RefreshCw, Zap, Ship, Scale, Tags, FolderOpen, Download, TrendingUp, Building2 } from 'lucide-react';
+import { mensajeDeError, useInteraccion } from '../context/interaccion';
+import useConsulta from '../hooks/useConsulta';
+
+/** Fechas de inicio y fin del rango elegido (null = sin límite). */
+function fechasDelRango(rango) {
+  const hoy = new Date();
+  const iso = (d) => d.toISOString().slice(0, 10);
+  if (rango === 'MES') return { fecha_inicio: iso(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), fecha_fin: iso(hoy) };
+  if (rango === 'TRIMESTRE') {
+    const hace90 = new Date();
+    hace90.setDate(hace90.getDate() - 90);
+    return { fecha_inicio: iso(hace90), fecha_fin: iso(hoy) };
+  }
+  if (rango === 'ANIO') return { fecha_inicio: iso(new Date(hoy.getFullYear(), 0, 1)), fecha_fin: iso(hoy) };
+  return { fecha_inicio: null, fecha_fin: null };
+}
+
+/** Parámetros comunes del tablero y de la sábana de liquidaciones. */
+function parametrosReporte(rango, idImportador, tcRef) {
+  const { fecha_inicio, fecha_fin } = fechasDelRango(rango);
+  const params = { tipo_cambio_referencial: parseFloat(tcRef) || 3.80 };
+  if (fecha_inicio) params.fecha_inicio = fecha_inicio;
+  if (fecha_fin) params.fecha_fin = fecha_fin;
+  if (idImportador) params.id_importador = idImportador;
+  return params;
+}
 
 const Reportes = () => {
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState(null);
-  const [opcionesImportadores, setOpcionesImportadores] = useState([]);
+  const { avisar } = useInteraccion();
 
   // Filtros globales del módulo
   const [rangoTemporal, setRangoTemporal] = useState('TODOS');
@@ -14,92 +38,41 @@ const Reportes = () => {
   const [tcRef, setTcRef] = useState('3.80');
   const [isExportandoSabana, setIsExportandoSabana] = useState(false);
 
-  useEffect(() => {
-    cargarImportadores();
-  }, []);
+  const avisarFallo = (err) => avisar(`Error al cargar analítica: ${mensajeDeError(err)}`, 'error');
 
-  useEffect(() => {
-    cargarCockpit();
-  }, [rangoTemporal, importadorFiltro, tcRef]);
+  const consultarImportadores = useCallback(
+    () => api.get('/importadores/').then((res) => res.data?.data || res.data || []),
+    [],
+  );
+  const { datos: opcionesImportadores } = useConsulta(consultarImportadores, { inicial: [] });
 
-  const cargarImportadores = async () => {
-    try {
-      const res = await api.get('/importadores/');
-      setOpcionesImportadores(res.data?.data || res.data || []);
-    } catch {
-      // Si falla, continúa
-    }
-  };
-
-  const calcularFechasFiltro = () => {
-    const hoy = new Date();
-    let fecha_inicio = null;
-    let fecha_fin = null;
-
-    if (rangoTemporal === 'MES') {
-      const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
-      fecha_inicio = inicioMes.toISOString().slice(0, 10);
-      fecha_fin = hoy.toISOString().slice(0, 10);
-    } else if (rangoTemporal === 'TRIMESTRE') {
-      const hace90 = new Date();
-      hace90.setDate(hace90.getDate() - 90);
-      fecha_inicio = hace90.toISOString().slice(0, 10);
-      fecha_fin = hoy.toISOString().slice(0, 10);
-    } else if (rangoTemporal === 'ANIO') {
-      const inicioAnio = new Date(hoy.getFullYear(), 0, 1);
-      fecha_inicio = inicioAnio.toISOString().slice(0, 10);
-      fecha_fin = hoy.toISOString().slice(0, 10);
-    }
-
-    return { fecha_inicio, fecha_fin };
-  };
-
-  const cargarCockpit = async () => {
-    setLoading(true);
-    try {
-      const { fecha_inicio, fecha_fin } = calcularFechasFiltro();
-      const params = {
-        tipo_cambio_referencial: parseFloat(tcRef) || 3.80
-      };
-      if (fecha_inicio) params.fecha_inicio = fecha_inicio;
-      if (fecha_fin) params.fecha_fin = fecha_fin;
-      if (importadorFiltro) params.id_importador = importadorFiltro;
-
-      const res = await api.get('/reportes/analytics-cockpit', { params });
-      setData(res.data);
-    } catch (err) {
-      alert(`Error al cargar analítica: ${err.response?.data?.detail || err.message || 'Error desconocido'}`);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const consultarCockpit = useCallback(
+    () => api.get('/reportes/analytics-cockpit', { params: parametrosReporte(rangoTemporal, importadorFiltro, tcRef) })
+      .then((res) => res.data),
+    [rangoTemporal, importadorFiltro, tcRef],
+  );
+  const { datos: data, cargando: loading, recargar } = useConsulta(consultarCockpit, { alFallar: avisarFallo });
+  const cargarCockpit = () => recargar().catch(avisarFallo);
 
   const handleExportarSabana = async () => {
     setIsExportandoSabana(true);
     try {
-      const { fecha_inicio, fecha_fin } = calcularFechasFiltro();
-      const params = {
-        tipo_cambio_referencial: parseFloat(tcRef) || 3.80
-      };
-      if (fecha_inicio) params.fecha_inicio = fecha_inicio;
-      if (fecha_fin) params.fecha_fin = fecha_fin;
-      if (importadorFiltro) params.id_importador = importadorFiltro;
-
+      const params = parametrosReporte(rangoTemporal, importadorFiltro, tcRef);
       await descargarExcel(
         '/reportes/sabana-liquidaciones/exportar',
         params,
         'Sabana_Consolidada_Liquidaciones.xlsx'
       );
     } catch (err) {
-      alert(`Error al exportar Sábana: ${err.response?.data?.detail || err.message || 'Error desconocido'}`);
+      avisar(`Error al exportar Sábana: ${mensajeDeError(err)}`, 'error');
     } finally {
       setIsExportandoSabana(false);
     }
   };
 
   const pipeline = data?.pipeline_logistico || { en_transito: 0, en_puerto: 0, en_almacen: 0, con_levante: 0, total_contenedores: 0 };
-  const semaforoUSD = data?.semaforo_tesoreria?.usd || { vencidos: 0, por_vencer_7d: 0, al_dia: 0, total_deuda: 0 };
-  const semaforoPEN = data?.semaforo_tesoreria?.pen || { vencidos: 0, por_vencer_7d: 0, al_dia: 0, total_deuda: 0 };
+  const semaforoUSD = data?.semaforo_tesoreria?.usd || { HASTA_7_DIAS: 0, DE_8_A_30_DIAS: 0, MAS_DE_30_DIAS: 0, total_deuda: 0 };
+  const semaforoPEN = data?.semaforo_tesoreria?.pen || { HASTA_7_DIAS: 0, DE_8_A_30_DIAS: 0, MAS_DE_30_DIAS: 0, total_deuda: 0 };
   const etapas = data?.distribucion_etapas || {};
 
   const totalEtapasEquiv = (etapas.FIJO_DESPACHO?.total_equiv_usd || 0) + (etapas.POST_LEVANTE?.total_equiv_usd || 0) + (etapas.EXTRAORDINARIO?.total_equiv_usd || 0);
@@ -275,15 +248,15 @@ const Reportes = () => {
 
               {/* Los 3 Semáforos en Multimoneda */}
               <div className="space-y-2 text-xs">
-                {/* Vencidos (Rojo) */}
+                {/* Más antigua (rojo) */}
                 <div className="bg-rose-950/20 border border-rose-500/30 rounded-lg p-2 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse"></span>
-                    <span className="text-[11px] font-bold text-rose-300">Vencidos (Expirados)</span>
+                    <span className="text-[11px] font-bold text-rose-300">Más de 30 días</span>
                   </div>
                   <div className="text-right font-mono">
-                    <div className="text-rose-400 font-bold">${semaforoUSD.vencidos?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.vencidos?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-rose-400 font-bold">${semaforoUSD.MAS_DE_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.MAS_DE_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
                   </div>
                 </div>
 
@@ -291,11 +264,11 @@ const Reportes = () => {
                 <div className="bg-amber-950/20 border border-amber-500/30 rounded-lg p-2 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-                    <span className="text-[11px] font-bold text-amber-300">Por Vencer (Próx. 7D)</span>
+                    <span className="text-[11px] font-bold text-amber-300">De 8 a 30 días</span>
                   </div>
                   <div className="text-right font-mono">
-                    <div className="text-amber-400 font-bold">${semaforoUSD.por_vencer_7d?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.por_vencer_7d?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-amber-400 font-bold">${semaforoUSD.DE_8_A_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.DE_8_A_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
                   </div>
                 </div>
 
@@ -303,11 +276,11 @@ const Reportes = () => {
                 <div className="bg-emerald-950/20 border border-emerald-500/30 rounded-lg p-2 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-                    <span className="text-[11px] font-bold text-emerald-300">Al Día (&gt; 7 días)</span>
+                    <span className="text-[11px] font-bold text-emerald-300">Hasta 7 días</span>
                   </div>
                   <div className="text-right font-mono">
-                    <div className="text-emerald-400 font-bold">${semaforoUSD.al_dia?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.al_dia?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-emerald-400 font-bold">${semaforoUSD.HASTA_7_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                    <div className="text-[10px] text-slate-400">S/ {semaforoPEN.HASTA_7_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
                   </div>
                 </div>
               </div>

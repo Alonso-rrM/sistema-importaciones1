@@ -1,8 +1,10 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { ThemeProvider } from './context/ThemeContext'
+import ProveedorInteraccion from './components/ProveedorInteraccion'
 import Login from './pages/Login'
 import Setup from './pages/Setup'
 import AdminPanel from './pages/AdminPanel'
+import Usuarios from './pages/Usuarios'
 import Layout from './components/Layout'
 import Proveedores from './pages/Proveedores'
 import Importadores from './pages/Importadores'
@@ -23,6 +25,7 @@ import Reportes from './pages/Reportes'
 function App() {
   return (
     <ThemeProvider>
+      <ProveedorInteraccion>
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
@@ -56,11 +59,13 @@ function App() {
 
             {/* Administración / Carga Masiva (SuperAdmin) */}
             <Route path="admin" element={<AdminPanel />} />
+            <Route path="usuarios" element={<Usuarios />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </BrowserRouter>
+      </ProveedorInteraccion>
     </ThemeProvider>
   )
 }

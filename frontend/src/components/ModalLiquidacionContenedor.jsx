@@ -1,30 +1,44 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import api from '../services/api';
 import { descargarExcel } from '../utils/exportUtils';
+import { ESTADO_LEVANTE, ESTADO_PAGO, MONEDA, TIPO_GASTO } from '../constants';
+import { mensajeDeError, useInteraccion } from '../context/interaccion';
 
-const ModalLiquidacionContenedor = ({ isOpen, idMaestro, onClose }) => {
+const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
+  const { avisar } = useInteraccion();
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [tc, setTc] = useState('3.80');
   const [isExportingExcel, setIsExportingExcel] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
-  useEffect(() => {
-    if (isOpen && idMaestro) {
-      cargarLiquidacion(tc);
-    }
-  }, [isOpen, idMaestro]);
+  const consultar = (tcValor) => api
+    .get(`/maestros/${idMaestro}/liquidacion-gastos`, { params: { tipo_cambio_referencial: parseFloat(tcValor) || 3.80 } })
+    .then((res) => res.data);
 
+  const informarFallo = (err) => {
+    avisar(`Error al cargar liquidación: ${mensajeDeError(err)}`, 'error');
+    onClose();
+  };
+  const falloAlAbrir = useEffectEvent(informarFallo);
+
+  // Carga inicial al abrir el modal (con el TC referencial por defecto)
+  useEffect(() => {
+    let vigente = true;
+    api.get(`/maestros/${idMaestro}/liquidacion-gastos`, { params: { tipo_cambio_referencial: 3.80 } })
+      .then((res) => vigente && setData(res.data))
+      .catch((err) => vigente && falloAlAbrir(err))
+      .finally(() => vigente && setLoading(false));
+    return () => { vigente = false; };
+  }, [idMaestro]);
+
+  /** Recalcula con otro tipo de cambio referencial (lo dispara la usuaria). */
   const cargarLiquidacion = async (tcValor) => {
     setLoading(true);
     try {
-      const res = await api.get(`/maestros/${idMaestro}/liquidacion-gastos`, {
-        params: { tipo_cambio_referencial: parseFloat(tcValor) || 3.80 }
-      });
-      setData(res.data);
+      setData(await consultar(tcValor));
     } catch (err) {
-      alert(`Error al cargar liquidación: ${err.response?.data?.detail || err.message || 'Error desconocido'}`);
-      onClose();
+      informarFallo(err);
     } finally {
       setLoading(false);
     }
@@ -50,7 +64,7 @@ const ModalLiquidacionContenedor = ({ isOpen, idMaestro, onClose }) => {
         `Liquidacion_Gastos_${data?.n_cont_fisico || data?.numero_factura || 'EXP'}.xlsx`
       );
     } catch (err) {
-      alert(`Error al exportar Excel: ${err.response?.data?.detail || err.message || 'Error desconocido'}`);
+      avisar(`Error al exportar Excel: ${err.response?.data?.detail || err.message || 'Error desconocido'}`, 'error');
     } finally {
       setIsExportingExcel(false);
     }
@@ -60,7 +74,7 @@ const ModalLiquidacionContenedor = ({ isOpen, idMaestro, onClose }) => {
   const handleExportarPdf = () => {
     const area = document.getElementById('area-impresion-liquidacion');
     if (!area) {
-      alert('Error: No se encontró el área de liquidación para exportar.');
+      avisar('Error: No se encontró el área de liquidación para exportar.', 'error');
       return;
     }
 
@@ -76,12 +90,10 @@ const ModalLiquidacionContenedor = ({ isOpen, idMaestro, onClose }) => {
     }, 150);
   };
 
-  if (!isOpen) return null;
-
   // Filtrar gastos por etapa para la tabla unificada
-  const gastosFijos = data?.gastos?.filter(g => g.tipo_gasto === 'FIJO_DESPACHO') || [];
-  const gastosPost = data?.gastos?.filter(g => g.tipo_gasto === 'POST_LEVANTE') || [];
-  const gastosExtra = data?.gastos?.filter(g => g.tipo_gasto === 'EXTRAORDINARIO') || [];
+  const gastosFijos = data?.gastos?.filter(g => g.tipo_gasto === TIPO_GASTO.FIJO_DESPACHO) || [];
+  const gastosPost = data?.gastos?.filter(g => g.tipo_gasto === TIPO_GASTO.POST_LEVANTE) || [];
+  const gastosExtra = data?.gastos?.filter(g => g.tipo_gasto === TIPO_GASTO.EXTRAORDINARIO) || [];
 
   return (
     <>
@@ -258,7 +270,7 @@ const ModalLiquidacionContenedor = ({ isOpen, idMaestro, onClose }) => {
                       </span>
                     </div>
                     <span className="block text-[9px] text-slate-500 mt-1 font-mono">
-                      Estado: <strong className={data.estado_levante === 'CON LEVANTE' ? 'text-emerald-700' : 'text-amber-700'}>{data.estado_levante}</strong>
+                      Estado: <strong className={data.estado_levante === ESTADO_LEVANTE.CON_LEVANTE ? 'text-emerald-700' : 'text-amber-700'}>{data.estado_levante}</strong>
                     </span>
                   </div>
                 </div>
@@ -559,27 +571,27 @@ const renderFilasGastos = (gastos) => {
 
     return (
       <tr key={g.id_gasto || idx} className={`border-b border-slate-200 ${idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'}`}>
-        <td className="p-1 text-center font-mono border-r border-slate-200 text-slate-700 truncate">{g.fecha_vencimiento || '-'}</td>
+        <td className="p-1 text-center font-mono border-r border-slate-200 text-slate-700 truncate">{g.fecha_emision || '-'}</td>
         <td className="p-1 text-center font-mono border-r border-slate-200 text-slate-800 font-medium truncate">{g.numero_documento || '-'}</td>
         <td className="p-1 text-left border-r border-slate-200 pl-2 font-medium text-slate-900 truncate" title={g.proveedor_nombre}>{g.proveedor_nombre}</td>
         <td className="p-1 text-left border-r border-slate-200 pl-2 text-slate-700 truncate" title={g.concepto_nombre}>{g.concepto_nombre}</td>
         <td className="p-1 text-center font-bold border-r border-slate-200 text-[8.5px]">
-          <span className={`px-1 py-0.5 rounded font-mono ${g.moneda === 'USD' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}`}>
+          <span className={`px-1 py-0.5 rounded font-mono ${g.moneda === MONEDA.USD ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}`}>
             {g.moneda}
           </span>
         </td>
         <td className="p-1 text-right font-mono border-r border-slate-200 pr-2 font-semibold">
-          {g.moneda === 'USD' ? '$' : 'S/'} {orig.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+          {g.moneda === MONEDA.USD ? '$' : 'S/'} {orig.toLocaleString('en-US', { minimumFractionDigits: 2 })}
         </td>
         <td className="p-1 text-right font-mono border-r border-slate-200 pr-2 text-emerald-700 font-semibold">
-          {g.moneda === 'USD' ? '$' : 'S/'} {pagado.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+          {g.moneda === MONEDA.USD ? '$' : 'S/'} {pagado.toLocaleString('en-US', { minimumFractionDigits: 2 })}
         </td>
         <td className={`p-1 text-right font-mono border-r border-slate-200 pr-2 ${saldo > 0 ? 'text-rose-700 font-bold' : 'text-slate-400'}`}>
-          {g.moneda === 'USD' ? '$' : 'S/'} {saldo.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+          {g.moneda === MONEDA.USD ? '$' : 'S/'} {saldo.toLocaleString('en-US', { minimumFractionDigits: 2 })}
         </td>
         <td className="p-1 text-center border-r border-slate-200 text-[8px] font-bold">
-          <span className={`px-1 py-0.5 rounded ${g.estado_pago === 'PAGADO' ? 'bg-emerald-100 text-emerald-800' :
-            g.estado_pago === 'PARCIAL' ? 'bg-amber-100 text-amber-800' :
+          <span className={`px-1 py-0.5 rounded ${g.estado_pago === ESTADO_PAGO.PAGADO ? 'bg-emerald-100 text-emerald-800' :
+            g.estado_pago === ESTADO_PAGO.PARCIAL ? 'bg-amber-100 text-amber-800' :
               'bg-rose-100 text-rose-800'
             }`}>
             {g.estado_pago}
@@ -600,5 +612,10 @@ const renderFilasGastos = (gastos) => {
     );
   });
 };
+
+/** El contenido se monta al abrir y se desmonta al cerrar: cada apertura empieza con datos frescos. */
+const ModalLiquidacionContenedor = ({ isOpen, idMaestro, onClose }) => (
+  isOpen && idMaestro ? <ContenidoLiquidacion key={idMaestro} idMaestro={idMaestro} onClose={onClose} /> : null
+);
 
 export default ModalLiquidacionContenedor;

@@ -2,72 +2,48 @@ from typing import List, Optional
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 import json
-import os
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.orm.exc import StaleDataError
-from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy import func, case, text
+from sqlalchemy import Date, cast, func
 
 import models
-from services.errores import error_interno
+from services.errores import error_interno, rechazar_si_invalido
+from domain.validaciones import limpiar_texto, normalizar_cda, normalizar_comprobante
 import schemas
 from dependencies import get_db, get_current_user, RoleChecker
 from services.audit import registrar_auditoria, registrar_auditoria_sync
-from services.state_machine import evaluar_gatillos_gastos_dam, ESTADOS_POST_PROFORMA, resultado_automatico_proforma
+from services.state_machine import evaluar_gatillos_gastos_dam
 from services.excel_exporter import generar_excel_gastos
+import services.pagos as servicio_pagos
+from services.pagos import TC_MAXIMO, TC_MINIMO, ContextoPeticion, expediente_cerrado
 from domain.finanzas import calcular_amortizacion_cruzada
+from constantes import (
+    AccionAuditoria,
+    CategoriaProveedor,
+    ClaseAduanera,
+    TramoAntiguedad,
+    EstadoDocumentario,
+    EstadoPago,
+    EstadoRegistro,
+    ROLES_FINANZAS,
+    ROLES_OPERACIONES,
+    ROLES_OPERACIONES_Y_FINANZAS,
+    Rol,
+)
 
 router = APIRouter(tags=["Finanzas"])
 
 # ==========================================
-# 0. REGLAS FINANCIERAS DEL SERVIDOR
+# 0. REGLAS DEL SERVIDOR (las de pagos viven en services/pagos.py)
 # ==========================================
-TOLERANCIA_CENTAVOS = Decimal("0.05")
-# Spread máximo que un banco puede cobrar sobre el débito teórico en pagos con moneda cruzada
-MARGEN_SPREAD_BANCARIO = Decimal(os.getenv("MARGEN_SPREAD_BANCARIO", "0.05"))
-# Banda del TC respecto al oficial SUNAT registrado para la fecha
-MARGEN_TC_OFICIAL = Decimal(os.getenv("MARGEN_TC_OFICIAL", "0.05"))
-# Banda de cordura USD/PEN cuando no hay TC oficial registrado para la fecha
-TC_MINIMO = Decimal(os.getenv("TC_MINIMO", "2.50"))
-TC_MAXIMO = Decimal(os.getenv("TC_MAXIMO", "5.50"))
-
-
-def convertir_moneda(monto: Decimal, de: str, a: str, tc: Decimal) -> Decimal:
-    """Convierte un monto entre USD y PEN con redondeo SUNAT (ROUND_HALF_UP)."""
-    if de == a:
-        resultado = monto
-    elif de == "USD" and a == "PEN":
-        resultado = monto * tc
-    elif de == "PEN" and a == "USD":
-        resultado = monto / tc
-    else:
-        raise HTTPException(status_code=400, detail=f"Conversión de moneda no soportada: {de} → {a}.")
-    return resultado.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-
-# Tiempo máximo que un pago espera en cola a que otro pago libere el mismo gasto/voucher
-LOCK_TIMEOUT_PAGOS = os.getenv("LOCK_TIMEOUT_PAGOS", "5s")
-
-
-def aplicar_lock_timeout(db: Session):
-    """Limita la espera de bloqueos de fila en la transacción actual (solo PostgreSQL)."""
-    if db.get_bind().dialect.name == "postgresql":
-        # SET LOCAL solo afecta a la transacción en curso; el valor se valida para evitar inyección
-        valor = LOCK_TIMEOUT_PAGOS.strip()
-        if not valor.rstrip("ms").isdigit():
-            valor = "5s"
-        db.execute(text(f"SET LOCAL lock_timeout = '{valor}'"))
-
-
 def validar_voucher_unico(db: Session, banco_id: int, numero_operacion: str, excluir_id: Optional[int] = None):
     """Un mismo depósito (banco + N° de operación) no puede registrarse dos veces: duplicaría fondos."""
     q = db.query(models.VoucherBancario).filter(
         models.VoucherBancario.banco_id == banco_id,
         func.upper(func.trim(models.VoucherBancario.numero_operacion)) == (numero_operacion or "").strip().upper(),
-        models.VoucherBancario.estado_registro == "ACTIVO",
+        models.VoucherBancario.estado_registro == EstadoRegistro.ACTIVO,
     )
     if excluir_id is not None:
         q = q.filter(models.VoucherBancario.id_voucher != excluir_id)
@@ -75,40 +51,69 @@ def validar_voucher_unico(db: Session, banco_id: int, numero_operacion: str, exc
         raise HTTPException(status_code=400, detail=f"Duplicidad detectada: ya existe un voucher con el N° de operación '{numero_operacion}' en este banco.")
 
 
-def expediente_cerrado(gasto_o_dam) -> bool:
-    """True si el contenedor asociado está en ATENCIÓN TOTAL."""
-    dam_obj = getattr(gasto_o_dam, "dam", None) or gasto_o_dam
-    maestro = getattr(dam_obj, "maestro", None)
-    return bool(maestro and maestro.estado_documentario == "ATE. TOTAL")
-
-
-def validar_tipo_cambio(db: Session, tc: Decimal, fecha: date):
-    """Rechaza tipos de cambio fuera de la banda del TC oficial (o de la banda de cordura si no hay oficial)."""
-    oficial = db.query(models.HistorialTipoCambio).filter(models.HistorialTipoCambio.fecha == fecha).first()
-    if oficial and oficial.precio_venta:
-        ref = Decimal(str(oficial.precio_venta))
-        minimo = (ref * (Decimal("1") - MARGEN_TC_OFICIAL)).quantize(Decimal("0.0001"))
-        maximo = (ref * (Decimal("1") + MARGEN_TC_OFICIAL)).quantize(Decimal("0.0001"))
-        origen = f"TC oficial SUNAT {ref} del {fecha}"
-    else:
-        minimo, maximo = TC_MINIMO, TC_MAXIMO
-        origen = "banda de control USD/PEN"
-    if not (minimo <= tc <= maximo):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Tipo de cambio {tc} fuera de rango. Según {origen}, debe estar entre {minimo} y {maximo}."
-        )
-
 # ==========================================
 # 1. GASTOS
 # ==========================================
+
+def _filtro_de_antiguedad(tramo: TramoAntiguedad, hoy: date):
+    """
+    Deudas PENDIENTES de un tramo de antigüedad (los mismos tramos que el semáforo de Tesorería y domain.finanzas).
+    La antigüedad cuenta desde la fecha de emisión del documento o, si no se indicó, desde el registro del gasto.
+    """
+    referencia = func.coalesce(models.RegistroGasto.fecha_emision, cast(models.RegistroGasto.created_at, Date))
+    pendiente = models.RegistroGasto.estado_pago != EstadoPago.PAGADO
+    if tramo == TramoAntiguedad.HASTA_7_DIAS:
+        return pendiente & (referencia >= hoy - timedelta(days=7))
+    if tramo == TramoAntiguedad.DE_8_A_30_DIAS:
+        return pendiente & (referencia < hoy - timedelta(days=7)) & (referencia >= hoy - timedelta(days=30))
+    return pendiente & (referencia < hoy - timedelta(days=30))
+
+
+def _numero_documento_del_gasto(proveedor: models.CatProveedor, concepto: Optional[models.CatConceptoPago],
+                                tipo_doc: Optional[models.CatalogoDocumentoPago], numero: Optional[str]) -> Optional[str]:
+    """
+    Forma canónica del N° de documento de un gasto:
+    - concepto del Estado (clase aduanera tributo, percepción u OMC) -> C.D.A. de SUNAT
+      (118-26-10-535304-25-4-01): cada uno de esos gastos tiene su propio C.D.A.;
+    - tipo de documento de número libre (p. ej. DOCUMENTO DE COBRANZA de la naviera) -> el texto tal como se digitó;
+    - si no, proveedor nacional -> comprobante SERIE-CORRELATIVO (F001-00000123);
+      del exterior o el Estado -> el texto tal como se digitó, sin espacios sobrantes.
+    """
+    if concepto is not None and concepto.clase_aduanera not in (None, ClaseAduanera.NINGUNA):
+        return rechazar_si_invalido(normalizar_cda, numero)
+    if tipo_doc is not None and not tipo_doc.exige_formato_comprobante:
+        return limpiar_texto(numero)
+    if proveedor.categoria in (CategoriaProveedor.INTERNACIONAL, CategoriaProveedor.ESTADO_O_TRIBUTO):
+        return limpiar_texto(numero)
+    return rechazar_si_invalido(normalizar_comprobante, numero)
+
+
+def _rechazar_documento_repetido(db: Session, id_proveedor: int, id_tipo_doc: int, numero: Optional[str],
+                                 excepto_id: Optional[int] = None) -> None:
+    """Candado anti-duplicados: un mismo comprobante del mismo proveedor solo se registra una vez."""
+    if not numero:
+        return
+    consulta = db.query(models.RegistroGasto.id_gasto).filter(
+        models.RegistroGasto.id_proveedor == id_proveedor,
+        models.RegistroGasto.id_tipo_doc == id_tipo_doc,
+        models.RegistroGasto.numero_documento == numero,
+        models.RegistroGasto.estado_registro == EstadoRegistro.ACTIVO,
+    )
+    if excepto_id is not None:
+        consulta = consulta.filter(models.RegistroGasto.id_gasto != excepto_id)
+    if consulta.first():
+        raise HTTPException(
+            status_code=400,
+            detail=f"Duplicidad detectada: Ya existe un gasto registrado con el documento {numero} para este proveedor."
+        )
+
 
 @router.post("/gastos/", response_model=schemas.RegistroGasto)
 async def crear_gasto(
     request: Request,
     gasto: schemas.RegistroGastoCreate, 
     db: Session = Depends(get_db), 
-    current_user: models.Usuario = Depends(RoleChecker([1, 2])) # 1: Admin, 2: Logística
+    current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES)) # 1: Admin, 2: Logística
 ):
     # 1. Consultar información del Proveedor
     proveedor = db.query(models.CatProveedor).filter(models.CatProveedor.id_proveedor == gasto.id_proveedor).first()
@@ -117,31 +122,14 @@ async def crear_gasto(
 
     # Candado Asimétrico de Cierre: Solo se bloquea si el expediente culminó todo su ciclo físico en almacén
     dam_padre = db.query(models.DetalleDam).filter(models.DetalleDam.id_dam == gasto.id_dam).first()
-    if dam_padre and dam_padre.maestro and dam_padre.maestro.estado_documentario == "ATE. TOTAL" and current_user.id_rol != 1:
+    if dam_padre and dam_padre.maestro and dam_padre.maestro.estado_documentario == EstadoDocumentario.ATENCION_TOTAL and current_user.id_rol != Rol.SUPERADMIN:
         raise HTTPException(status_code=403, detail="Operación Denegada: El expediente se encuentra en ATENCIÓN TOTAL. No se pueden agregar nuevos gastos a una operación concluida.")
 
-    # 2. Normalización Estricta del Número de Documento
-    if proveedor.categoria != "ESTADO_O_TRIBUTO" and gasto.numero_documento and "-" in gasto.numero_documento:
-        partes = gasto.numero_documento.split("-", 1)
-        if len(partes) == 2:
-            serie = partes[0]
-            correlativo = partes[1].zfill(8) # Rellena con ceros a la izquierda hasta 8 dígitos
-            gasto.numero_documento = f"{serie}-{correlativo}"
-
-    # 3. Candado Lógico Anti-Duplicados Documentales
-    if gasto.numero_documento:
-        gasto_duplicado = db.query(models.RegistroGasto).filter(
-            models.RegistroGasto.id_proveedor == gasto.id_proveedor,
-            models.RegistroGasto.id_tipo_doc == gasto.id_tipo_doc,
-            models.RegistroGasto.numero_documento == gasto.numero_documento,
-            models.RegistroGasto.estado_registro == "ACTIVO"
-        ).first()
-        
-        if gasto_duplicado:
-            raise HTTPException(
-                status_code=400, 
-                detail=f"Duplicidad detectada: Ya existe un gasto registrado con el documento {gasto.numero_documento} para este proveedor."
-            )
+    # 2. Número de documento en su forma canónica (según el proveedor) y 3. candado anti-duplicados
+    concepto = db.get(models.CatConceptoPago, gasto.id_concepto)
+    tipo_doc = db.get(models.CatalogoDocumentoPago, gasto.id_tipo_doc)
+    gasto.numero_documento = _numero_documento_del_gasto(proveedor, concepto, tipo_doc, gasto.numero_documento)
+    _rechazar_documento_repetido(db, gasto.id_proveedor, gasto.id_tipo_doc, gasto.numero_documento)
 
     # 4. Guardar en Base de Datos (Transacción Atómica ACID)
     try:
@@ -154,7 +142,7 @@ async def crear_gasto(
             db=db,
             id_usuario=current_user.id_usuario,
             endpoint=request.url.path,
-            accion="CREACION GASTO",
+            accion=AccionAuditoria.CREACION_GASTO,
             detalles=gasto.model_dump_json(), # Pydantic V2 convierte el payload a string JSON
             ip_address=request.client.host if request.client else "IP Desconocida"
         )
@@ -171,24 +159,24 @@ async def crear_gasto(
         raise error_interno("Error al crear gasto", e, 400)
 
 @router.put("/gastos/{id_gasto}", response_model=schemas.RegistroGasto)
-def actualizar_gasto(id_gasto: int, gasto_editado: schemas.RegistroGastoUpdate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker([1, 2, 3]))):  # 1: Admin, 2: Logística, 3: Tesorería (solo observaciones)
+def actualizar_gasto(id_gasto: int, gasto_editado: schemas.RegistroGastoUpdate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES_Y_FINANZAS))):  # 1: Admin, 2: Logística, 3: Tesorería (solo observaciones)
     db_gasto = db.query(models.RegistroGasto).filter(models.RegistroGasto.id_gasto == id_gasto).first()
     if not db_gasto:
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
 
     update_data = gasto_editado.model_dump(exclude_unset=True)
 
-    if current_user.id_rol == 3 and set(update_data) - {"observaciones"}:
+    if current_user.id_rol == Rol.FINANZAS and set(update_data) - {"observaciones"}:
         raise HTTPException(status_code=403, detail="Tesorería solo puede editar las observaciones de un gasto.")
 
     # Candado ATE. TOTAL
     maestro_gasto = db_gasto.dam.maestro if db_gasto.dam else None
-    if maestro_gasto and maestro_gasto.estado_documentario == "ATE. TOTAL" and current_user.id_rol != 1:
+    if maestro_gasto and maestro_gasto.estado_documentario == EstadoDocumentario.ATENCION_TOTAL and current_user.id_rol != Rol.SUPERADMIN:
         raise HTTPException(status_code=403, detail="Operación Denegada: El expediente se encuentra en ATENCIÓN TOTAL.")
 
     # Candado de Auditoría Financiera: con pagos aplicados (PARCIAL o PAGADO), solo se permite actualizar observaciones
-    if db_gasto.estado_pago in ("PAGADO", "PARCIAL"):
-        campos_protegidos = ["id_dam", "id_concepto", "id_proveedor", "id_tipo_doc", "numero_documento", "fecha_vencimiento", "monto_original", "moneda"]
+    if db_gasto.estado_pago in (EstadoPago.PAGADO, EstadoPago.PARCIAL):
+        campos_protegidos = ["id_dam", "id_concepto", "id_proveedor", "id_tipo_doc", "numero_documento", "fecha_emision", "monto_original", "moneda"]
         cambio_protegido = False
         for campo in campos_protegidos:
             if campo in update_data:
@@ -209,7 +197,24 @@ def actualizar_gasto(id_gasto: int, gasto_editado: schemas.RegistroGastoUpdate, 
             db.commit()
             db.refresh(db_gasto)
         return db_gasto
-        
+
+    # Documento: se normaliza y se revisa contra duplicados solo si cambia él o su emisor
+    # (un gasto antiguo con otro formato se puede seguir editando sin tocar su documento)
+    if any(campo in update_data and update_data[campo] != getattr(db_gasto, campo)
+           for campo in ("numero_documento", "id_proveedor", "id_tipo_doc", "id_concepto")):
+        id_proveedor = update_data.get("id_proveedor") or db_gasto.id_proveedor
+        proveedor = db.query(models.CatProveedor).filter(models.CatProveedor.id_proveedor == id_proveedor).first()
+        if not proveedor:
+            raise HTTPException(status_code=404, detail="El proveedor especificado no existe.")
+        numero = update_data["numero_documento"] if "numero_documento" in update_data else db_gasto.numero_documento
+        concepto = db.get(models.CatConceptoPago, update_data.get("id_concepto") or db_gasto.id_concepto)
+        tipo_doc = db.get(models.CatalogoDocumentoPago, update_data.get("id_tipo_doc") or db_gasto.id_tipo_doc)
+        numero = _numero_documento_del_gasto(proveedor, concepto, tipo_doc, numero)
+        if "numero_documento" in update_data or numero != db_gasto.numero_documento:
+            update_data["numero_documento"] = numero
+        _rechazar_documento_repetido(db, id_proveedor, update_data.get("id_tipo_doc") or db_gasto.id_tipo_doc,
+                                     numero, excepto_id=id_gasto)
+
     for key, value in update_data.items():
         setattr(db_gasto, key, value)
         
@@ -227,7 +232,7 @@ def listar_gastos(
     tipo_gasto: Optional[str] = None,
     id_concepto: Optional[int] = None,
     id_proveedor: Optional[int] = None,
-    vencimiento: Optional[str] = None,
+    antiguedad: Optional[TramoAntiguedad] = None,   # solo deudas pendientes, desde la emisión del documento
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(get_current_user)
 ):
@@ -240,7 +245,7 @@ def listar_gastos(
         .outerjoin(models.RegistroGasto.proveedor_rel)
     )
 
-    filtros = [models.RegistroGasto.estado_registro == "ACTIVO"]
+    filtros = [models.RegistroGasto.estado_registro == EstadoRegistro.ACTIVO]
     if estado_pago:
         if "," in estado_pago:
             estados = [e.strip() for e in estado_pago.split(",")]
@@ -260,20 +265,8 @@ def listar_gastos(
     if id_proveedor:
         filtros.append(models.RegistroGasto.id_proveedor == id_proveedor)
 
-    if vencimiento:
-        hoy = date.today()
-        if vencimiento == "VENCIDOS":
-            filtros.append(
-                (models.RegistroGasto.fecha_vencimiento < hoy) &
-                (models.RegistroGasto.estado_pago != "PAGADO")
-            )
-        elif vencimiento == "POR_VENCER_7D":
-            limite_7d = hoy + timedelta(days=7)
-            filtros.append(
-                (models.RegistroGasto.fecha_vencimiento >= hoy) &
-                (models.RegistroGasto.fecha_vencimiento <= limite_7d) &
-                (models.RegistroGasto.estado_pago != "PAGADO")
-            )
+    if antiguedad:
+        filtros.append(_filtro_de_antiguedad(antiguedad, date.today()))
 
     if search:
         termino = f"%{search.strip()}%"
@@ -316,7 +309,7 @@ def listar_gastos(
         total_pagado = Decimal("0.00")
         pagos_lista = []
         for p in g.pagos:
-            if p.estado_registro == "ACTIVO":
+            if p.estado_registro == EstadoRegistro.ACTIVO:
                 importe_db = Decimal(str(p.importe))
                 tc_db = Decimal(str(p.tipo_cambio_aplicado or p.tipo_cambio or "1.00"))
                 if tc_db <= Decimal("0.00"):
@@ -357,7 +350,7 @@ def listar_gastos(
             id_proveedor=g.id_proveedor,
             id_tipo_doc=g.id_tipo_doc,
             numero_documento=g.numero_documento,
-            fecha_vencimiento=g.fecha_vencimiento,
+            fecha_emision=g.fecha_emision,
             monto_original=g.monto_original,
             moneda=g.moneda,
             observaciones=g.observaciones,
@@ -392,7 +385,7 @@ def exportar_gastos_excel(
     tipo_gasto: Optional[str] = None,
     id_concepto: Optional[int] = None,
     id_proveedor: Optional[int] = None,
-    vencimiento: Optional[str] = None,
+    antiguedad: Optional[TramoAntiguedad] = None,   # solo deudas pendientes, desde la emisión del documento
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(get_current_user)
 ):
@@ -406,7 +399,7 @@ def exportar_gastos_excel(
         .outerjoin(models.RegistroGasto.tipo_doc_rel)
     )
 
-    filtros = [models.RegistroGasto.estado_registro == "ACTIVO"]
+    filtros = [models.RegistroGasto.estado_registro == EstadoRegistro.ACTIVO]
     if estado_pago:
         if "," in estado_pago:
             estados = [e.strip() for e in estado_pago.split(",")]
@@ -426,20 +419,8 @@ def exportar_gastos_excel(
     if id_proveedor:
         filtros.append(models.RegistroGasto.id_proveedor == id_proveedor)
 
-    if vencimiento:
-        hoy = date.today()
-        if vencimiento == "VENCIDOS":
-            filtros.append(
-                (models.RegistroGasto.fecha_vencimiento < hoy) &
-                (models.RegistroGasto.estado_pago != "PAGADO")
-            )
-        elif vencimiento == "POR_VENCER_7D":
-            limite_7d = hoy + timedelta(days=7)
-            filtros.append(
-                (models.RegistroGasto.fecha_vencimiento >= hoy) &
-                (models.RegistroGasto.fecha_vencimiento <= limite_7d) &
-                (models.RegistroGasto.estado_pago != "PAGADO")
-            )
+    if antiguedad:
+        filtros.append(_filtro_de_antiguedad(antiguedad, date.today()))
 
     if search:
         termino = f"%{search.strip()}%"
@@ -469,7 +450,7 @@ def exportar_gastos_excel(
         .order_by(
             models.MaestroImportacion.numero_factura.asc(),
             models.DetalleDam.numero_de_dam.asc(),
-            models.RegistroGasto.fecha_vencimiento.asc(),
+            models.RegistroGasto.fecha_emision.asc(),
             models.RegistroGasto.id_gasto.asc()
         )
         .all()
@@ -495,7 +476,7 @@ def obtener_pagos_de_gasto(
         db.query(models.RegistroPago)
         .filter(
             models.RegistroPago.id_gasto == id_gasto,
-            models.RegistroPago.estado_registro == "ACTIVO"
+            models.RegistroPago.estado_registro == EstadoRegistro.ACTIVO
         )
         .options(
             joinedload(models.RegistroPago.voucher_rel).joinedload(models.VoucherBancario.banco_rel)
@@ -529,20 +510,20 @@ def eliminar_gasto(
     req: schemas.EliminacionRequest, 
     forzar_reversion_pagos: bool = Query(False),
     db: Session = Depends(get_db), 
-    current_user: models.Usuario = Depends(RoleChecker([1, 2])) # 1: Admin, 2: Logística
+    current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES)) # 1: Admin, 2: Logística
 ):
     gasto = db.query(models.RegistroGasto).filter(models.RegistroGasto.id_gasto == id_gasto).first()
     if not gasto:
         raise HTTPException(status_code=404, detail="Gasto no encontrado")
 
-    if expediente_cerrado(gasto) and current_user.id_rol != 1:
+    if expediente_cerrado(gasto) and current_user.id_rol != Rol.SUPERADMIN:
         raise HTTPException(status_code=403, detail="Operación Denegada: El expediente se encuentra en ATENCIÓN TOTAL. Solicite desbloqueo al Administrador.")
 
     pagos_asociados = (
         db.query(models.RegistroPago)
         .filter(
             models.RegistroPago.id_gasto == id_gasto,
-            models.RegistroPago.estado_registro == "ACTIVO"
+            models.RegistroPago.estado_registro == EstadoRegistro.ACTIVO
         )
         .options(
             joinedload(models.RegistroPago.voucher_rel).joinedload(models.VoucherBancario.banco_rel),
@@ -561,7 +542,7 @@ def eliminar_gasto(
                 detail=f"❌ Bloqueo: El gasto tiene {len(pagos_asociados)} pago(s) asociado(s) por un total de {total_amortizado} {gasto.moneda}. Puede eliminarlos individualmente o confirmar la eliminación con reversión de pagos."
             )
         # Segregación de funciones: revertir pagos es potestad de Tesorería; Logística no puede deshacer egresos.
-        if current_user.id_rol != 1:
+        if current_user.id_rol != Rol.SUPERADMIN:
             raise HTTPException(
                 status_code=403,
                 detail="Segregación de funciones: solo el Administrador puede eliminar un gasto revirtiendo sus pagos. Solicite a Tesorería anular primero los pagos."
@@ -627,7 +608,7 @@ def eliminar_gasto(
 # ==========================================
 
 @router.post("/vouchers/", response_model=schemas.VoucherBancarioResponse)
-def crear_voucher(voucher: schemas.VoucherBancarioCreate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker([1, 3]))): # 1: Admin, 3: Tesorería
+def crear_voucher(voucher: schemas.VoucherBancarioCreate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_FINANZAS))): # 1: Admin, 3: Tesorería
     validar_voucher_unico(db, voucher.banco_id, voucher.numero_operacion)
     if voucher.fecha_transferencia > date.today():
         raise HTTPException(status_code=400, detail="La fecha de transferencia no puede ser futura.")
@@ -656,7 +637,7 @@ def listar_vouchers(
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(get_current_user)
 ):
-    filtros = [models.VoucherBancario.estado_registro == "ACTIVO"]
+    filtros = [models.VoucherBancario.estado_registro == EstadoRegistro.ACTIVO]
     if saldo_mayor_cero:
         filtros.append(models.VoucherBancario.saldo_disponible > 0)
     if saldo_cero:
@@ -691,7 +672,7 @@ def actualizar_voucher(
     id_voucher: int, 
     voucher_editado: schemas.VoucherBancarioUpdate,
     db: Session = Depends(get_db),
-    current_user: models.Usuario = Depends(RoleChecker([1, 3]))  # 1: Admin, 3: Tesorería
+    current_user: models.Usuario = Depends(RoleChecker(ROLES_FINANZAS))  # 1: Admin, 3: Tesorería
 ):
     voucher = db.query(models.VoucherBancario).filter(models.VoucherBancario.id_voucher == id_voucher).first()
     if not voucher:
@@ -755,7 +736,7 @@ def actualizar_voucher(
         )
 
 @router.delete("/vouchers/{id_voucher}")
-def eliminar_voucher(id_voucher: int, req: schemas.EliminacionRequest, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker([1, 3]))): # 1: Admin, 3: Tesorería
+def eliminar_voucher(id_voucher: int, req: schemas.EliminacionRequest, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_FINANZAS))): # 1: Admin, 3: Tesorería
     voucher = db.query(models.VoucherBancario).filter(models.VoucherBancario.id_voucher == id_voucher).first()
     if not voucher:
         raise HTTPException(status_code=404, detail="Voucher no encontrado")
@@ -790,236 +771,18 @@ def eliminar_voucher(id_voucher: int, req: schemas.EliminacionRequest, db: Sessi
 @router.post("/pagos/", response_model=schemas.RegistroPago)
 async def registrar_pago(
     request: Request,
-    pago: schemas.RegistroPagoCreate, 
-    db: Session = Depends(get_db), 
-    current_user: models.Usuario = Depends(RoleChecker([1, 3])) # 1: Admin, 3: Tesorería
+    pago: schemas.RegistroPagoCreate,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(RoleChecker(ROLES_FINANZAS))
 ):
-    # 0. Verificación de Idempotencia (Evita cobros dobles).
-    # La clave se aísla por usuario: un tercero no puede "secuestrar" ni anular el pago de otro reutilizando su clave.
-    clave_cliente = request.headers.get("Idempotency-Key") or request.headers.get("idempotency-key")
-    clave_idempotencia = None
-    if clave_cliente:
-        if len(clave_cliente) > 80:
-            raise HTTPException(status_code=400, detail="Idempotency-Key demasiado larga (máx. 80 caracteres).")
-        clave_idempotencia = f"u{current_user.id_usuario}:{clave_cliente}"
-        registro_previo = db.query(models.RegistroIdempotencia).filter(
-            models.RegistroIdempotencia.clave_idempotencia == clave_idempotencia
-        ).first()
-        if registro_previo:
-            return json.loads(registro_previo.respuesta_json)
-
-    # 1. Búsqueda y Bloqueo del Gasto.
-    # En vez de NOWAIT (que rechazaba al instante cualquier pago simultáneo sobre el mismo voucher),
-    # la transacción ESPERA en cola hasta LOCK_TIMEOUT_PAGOS a que el otro pago termine.
-    # El bloqueo de fila sigue garantizando que no haya doble gasto ni saldo negativo.
-    aplicar_lock_timeout(db)
-    try:
-        gasto = db.query(models.RegistroGasto).filter(models.RegistroGasto.id_gasto == pago.id_gasto).with_for_update().populate_existing().first()
-    except OperationalError:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="El gasto está siendo liquidado por otro usuario y no se liberó a tiempo. Intente nuevamente.")
-
-    if not gasto or gasto.estado_registro != "ACTIVO":
-        raise HTTPException(status_code=404, detail="El gasto asociado no existe.")
-
-    if gasto.estado_pago == "PAGADO":
-        raise HTTPException(status_code=400, detail="Operación rechazada: El gasto ya se encuentra totalmente PAGADO.")
-
-    id_importador_gasto = gasto.dam.maestro.id_importador if (gasto.dam and gasto.dam.maestro) else None
-    if id_importador_gasto is None:
-        raise HTTPException(status_code=400, detail="El gasto no está vinculado a un contenedor con importador; no puede liquidarse.")
-
-    # 2. Bloqueo y validación del Voucher (obligatorio: no existe pago sin respaldo bancario)
-    try:
-        voucher = db.query(models.VoucherBancario).filter(models.VoucherBancario.id_voucher == pago.voucher_id).with_for_update().populate_existing().first()
-    except OperationalError:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="El voucher está siendo usado por otro pago y no se liberó a tiempo. Intente nuevamente.")
-
-    if not voucher or voucher.estado_registro != "ACTIVO":
-        raise HTTPException(status_code=404, detail="El voucher especificado no existe.")
-
-    if voucher.id_importador != id_importador_gasto:
-        raise HTTPException(status_code=400, detail="Violación de integridad transaccional: El voucher no pertenece a la entidad importadora del gasto.")
-
-    # 3. Validación del Tipo de Cambio (no se confía ciegamente en el cliente)
-    fecha_pago = pago.fecha_pago or date.today()
-    monedas_involucradas = {pago.moneda, gasto.moneda, voucher.moneda}
-    if len(monedas_involucradas) == 1:
-        tc_aplicado = Decimal("1.0000")  # Misma divisa en todo el flujo: el TC no interviene
-    else:
-        tc_aplicado = Decimal(str(pago.tipo_cambio)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-        validar_tipo_cambio(db, tc_aplicado, fecha_pago)
-
-    # 4. Débito del voucher: lo calcula el SERVIDOR en la moneda del voucher.
-    debito_teorico = convertir_moneda(Decimal(str(pago.importe)), pago.moneda, voucher.moneda, tc_aplicado)
-    gasto_financiero_tc = Decimal("0.00")
-    if pago.pago_moneda_cruzada:
-        # El banco puede debitar algo más que el teórico por su spread cambiario, dentro de un margen acotado.
-        if pago.monto_moneda_origen is None:
-            raise HTTPException(status_code=400, detail="En pago con moneda cruzada debe indicar el débito real del banco (monto_moneda_origen).")
-        monto_moneda_origen = Decimal(str(pago.monto_moneda_origen)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        minimo = debito_teorico - TOLERANCIA_CENTAVOS
-        maximo = (debito_teorico * (Decimal("1") + MARGEN_SPREAD_BANCARIO)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if not (minimo <= monto_moneda_origen <= maximo):
-            raise HTTPException(
-                status_code=400,
-                detail=(f"Débito bancario inconsistente: para {pago.moneda} {pago.importe} al TC {tc_aplicado} el débito en el voucher "
-                        f"debe estar entre {voucher.moneda} {minimo} y {maximo}.")
-            )
-        gasto_financiero_tc = max(Decimal("0.00"), monto_moneda_origen - debito_teorico)
-    else:
-        monto_moneda_origen = debito_teorico
-
-    if voucher.saldo_disponible < monto_moneda_origen:
-        raise HTTPException(status_code=400, detail=f"Saldo insuficiente en el voucher. Disponible: {voucher.moneda} {voucher.saldo_disponible}, requerido: {voucher.moneda} {monto_moneda_origen}.")
-
-    # Resta el dinero del voucher
-    voucher.saldo_disponible -= monto_moneda_origen
-
-    # Construcción del pago SOLO con datos validados o derivados por el servidor
-    pago_dict = {
-        "id_gasto": gasto.id_gasto,
-        "id_dam": gasto.id_dam,
-        "id_concepto": gasto.id_concepto,
-        "id_importador": id_importador_gasto,
-        "voucher_id": voucher.id_voucher,
-        "moneda": pago.moneda,
-        "importe": Decimal(str(pago.importe)),
-        "tipo_cambio": tc_aplicado,
-        "tipo_cambio_aplicado": tc_aplicado,  # Numeric(15,4): conserva los 4 decimales para los recálculos
-        "estado_pago": "PAGADO",
-        "fecha_pago": fecha_pago,
-        "es_ajuste_sistema": False,
-        "pago_moneda_cruzada": pago.pago_moneda_cruzada,
-        "gasto_financiero_tc": gasto_financiero_tc,
-        "monto_moneda_origen": monto_moneda_origen,
-    }
-
-    # Validar que el concepto exista
-    concepto_existe = db.query(models.CatConceptoPago).filter(models.CatConceptoPago.id_concepto == pago_dict["id_concepto"]).first()
-    if not concepto_existe:
-        raise HTTPException(status_code=404, detail="El concepto de pago no existe en el catálogo.")
-
-    # 3. Validación Financiera Estricta con Cuantización SUNAT (ROUND_HALF_UP - Dominio Puro)
-    pagos_existentes = db.query(models.RegistroPago).filter(
-        models.RegistroPago.id_gasto == pago_dict["id_gasto"],
-        models.RegistroPago.estado_registro == "ACTIVO"
-    ).all()
-
-    total_ya_pagado = Decimal("0.00")
-    for p in pagos_existentes:
-        importe_db = Decimal(str(p.importe))
-        tc_db = Decimal(str(p.tipo_cambio_aplicado or p.tipo_cambio or "1.00"))
-        if tc_db <= Decimal("0.00"):
-            tc_db = Decimal("1.00")
-        total_ya_pagado += calcular_amortizacion_cruzada(importe_db, tc_db, gasto.moneda, p.moneda)
-
-    monto_gasto_base = Decimal(str(gasto.monto_original)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    saldo_pendiente = (monto_gasto_base - total_ya_pagado).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-    # Calcular el importe amortizado por el nuevo pago en la moneda del gasto
-    nuevo_importe_amortizado = calcular_amortizacion_cruzada(
-        Decimal(str(pago_dict["importe"])),
-        tc_aplicado,
-        gasto.moneda,
-        pago_dict["moneda"]
+    """Registra un pago contra un gasto. La lógica completa está en services/pagos.py."""
+    contexto = ContextoPeticion(
+        usuario=current_user,
+        endpoint=request.url.path,
+        ip=request.client.host if request.client else "IP Desconocida",
+        clave_idempotencia_cliente=request.headers.get("Idempotency-Key") or request.headers.get("idempotency-key"),
     )
-
-    # Tolerancia por diferenciales cambiarios
-    margen_tolerancia = Decimal("0.05")
-    
-    if nuevo_importe_amortizado > (saldo_pendiente + margen_tolerancia):
-        saldo_formateado = saldo_pendiente.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        raise HTTPException(
-            status_code=400, 
-            detail=f"Sobrepago detectado. El importe ingresado supera el saldo pendiente. Saldo restante: {gasto.moneda} {saldo_formateado}"
-        )
-
-    # 4. Guardar Pago Principal y Registrar Auditoría (Transacción Atómica ACID)
-    try:
-        nuevo_pago = models.RegistroPago(**pago_dict)
-        db.add(nuevo_pago)
-        
-        saldo_pendiente_nuevo = (saldo_pendiente - nuevo_importe_amortizado).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-        # Cerrar el gasto si el pago es exacto (o se pasa por centavos permitidos)
-        if saldo_pendiente_nuevo <= Decimal("0.00"):
-            gasto.estado_pago = "PAGADO"
-            
-        # 5. Cierre Automático ZD (Ajuste Ficticio por centavos restantes reales)
-        elif Decimal("0.00") < saldo_pendiente_nuevo <= margen_tolerancia:
-            pago_ajuste = models.RegistroPago(
-                id_dam=gasto.id_dam,
-                id_concepto=gasto.id_concepto,
-                moneda=gasto.moneda,
-                importe=saldo_pendiente_nuevo,
-                tipo_cambio=Decimal("1.00"),
-                tipo_cambio_aplicado=Decimal("1.00"),
-                estado_pago="PAGADO",
-                fecha_pago=date.today(),
-                id_importador=pago_dict.get("id_importador"),
-                id_gasto=gasto.id_gasto,
-                es_ajuste_sistema=True,
-                voucher_id=None,
-                pago_moneda_cruzada=False,
-                gasto_financiero_tc=Decimal("0.00"),
-                monto_moneda_origen=saldo_pendiente_nuevo
-            )
-            db.add(pago_ajuste)
-            gasto.estado_pago = "PAGADO"
-        else:
-            gasto.estado_pago = "PARCIAL"
-
-        # db.flush() asigna los IDs autoincrementales sin cerrar la transacción física
-        db.flush()
-
-        # --- AUDITORÍA: Registro de Creación ---
-        await registrar_auditoria(
-            db=db,
-            id_usuario=current_user.id_usuario,
-            endpoint=request.url.path,
-            accion="CREACION PAGO",
-            detalles=pago.model_dump_json(), # Pydantic V2
-            ip_address=request.client.host if request.client else "IP Desconocida"
-        )
-
-        # Guardar registro de idempotencia si se envió la cabecera
-        if clave_idempotencia:
-            try:
-                pago_serializado = json.dumps(jsonable_encoder(schemas.RegistroPago.model_validate(nuevo_pago)))
-                nuevo_idemp = models.RegistroIdempotencia(
-                    clave_idempotencia=clave_idempotencia,
-                    endpoint=request.url.path,
-                    respuesta_json=pago_serializado
-                )
-                db.add(nuevo_idemp)
-                db.commit() # Intentar commit atómico de la llave
-            except IntegrityError:
-                db.rollback()
-                # Si choca aquí, es porque otro hilo paralelo ya la guardó. Retornamos el previo.
-                registro_previo = db.query(models.RegistroIdempotencia).filter(
-                    models.RegistroIdempotencia.clave_idempotencia == clave_idempotencia
-                ).first()
-                if registro_previo:
-                    return json.loads(registro_previo.respuesta_json)
-                raise HTTPException(status_code=409, detail="Conflicto de idempotencia procesando la transacción paralela.")
-        else:
-            db.commit()
-
-        db.refresh(nuevo_pago)
-        
-        # Disparador Reactivo: Evaluar si el pago libera el levante (Proforma u OMC pagada)
-        if nuevo_pago.id_dam:
-            evaluar_gatillos_gastos_dam(db, nuevo_pago.id_dam)
-            
-        return nuevo_pago
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        db.rollback()
-        raise error_interno("Error en transacción", e, 400)
+    return servicio_pagos.registrar_pago(db, pago, contexto)
 
 @router.put("/pagos/{id_pago}", response_model=schemas.RegistroPago)
 def actualizar_pago(
@@ -1027,7 +790,7 @@ def actualizar_pago(
     pago_editado: schemas.RegistroPagoUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: models.Usuario = Depends(RoleChecker([1, 3]))  # 1: Admin, 3: Tesorería
+    current_user: models.Usuario = Depends(RoleChecker(ROLES_FINANZAS))  # 1: Admin, 3: Tesorería
 ):
     """
     Candado de Auditoría Financiera: el schema solo admite 'fecha_pago' (extra='forbid').
@@ -1048,7 +811,7 @@ def actualizar_pago(
             db=db,
             id_usuario=current_user.id_usuario,
             endpoint=request.url.path,
-            accion="EDICION FECHA PAGO",
+            accion=AccionAuditoria.EDICION_FECHA_PAGO,
             detalles=json.dumps({"id_pago": id_pago, "fecha_anterior": str(fecha_anterior), "fecha_nueva": str(db_pago.fecha_pago)}),
             ip_address=request.client.host if request.client else "IP Desconocida"
         )
@@ -1067,7 +830,7 @@ def obtener_pagos_de_voucher(
         db.query(models.RegistroPago)
         .filter(
             models.RegistroPago.voucher_id == id_voucher,
-            models.RegistroPago.estado_registro == "ACTIVO"
+            models.RegistroPago.estado_registro == EstadoRegistro.ACTIVO
         )
         .options(
             joinedload(models.RegistroPago.dam),
@@ -1129,7 +892,7 @@ def listar_pagos(
         .outerjoin(models.RegistroPago.gasto_rel)
     )
 
-    filtros = [models.RegistroPago.estado_registro == "ACTIVO"]
+    filtros = [models.RegistroPago.estado_registro == EstadoRegistro.ACTIVO]
     if search:
         termino = f"%{search.strip()}%"
         filtros.append(
@@ -1203,157 +966,9 @@ def listar_pagos(
     }
 
 @router.delete("/pagos/{id_pago}")
-def eliminar_pago(id_pago: int, req: schemas.EliminacionRequest, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker([1, 3]))): # 1: Admin, 3: Tesorería
-    pago = db.query(models.RegistroPago).filter(models.RegistroPago.id_pago == id_pago).first()
-    if not pago:
-        raise HTTPException(status_code=404, detail="Pago no encontrado")
-
-    if pago.dam and expediente_cerrado(pago.dam) and current_user.id_rol != 1:
-        raise HTTPException(status_code=403, detail="Operación Denegada: El expediente se encuentra en ATENCIÓN TOTAL. Solicite desbloqueo al Administrador.")
-
-    # Anular un pago de PROFORMA revierte la DAM a PENDIENTE PAGO PROFORMA. Si la DAM ya avanzó por
-    # diligencias MANUALES (aforo, observación, revisión, OMC), esa reversión borraría ese avance:
-    # solo el Administrador puede autorizarla (queda en bitácora).
-    dam_pago = pago.dam
-    concepto_pago = (pago.concepto_rel.nombre or "").upper() if pago.concepto_rel else ""
-    es_pago_proforma = "TRIBUTO" in concepto_pago or "PERCEPCI" in concepto_pago
-    if (
-        es_pago_proforma and dam_pago and current_user.id_rol != 1
-        and dam_pago.estado_dam in ESTADOS_POST_PROFORMA
-        and dam_pago.estado_dam not in resultado_automatico_proforma(dam_pago)
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail=(f"La DAM {dam_pago.numero_de_dam} ya avanzó por diligencias aduaneras (estado: {dam_pago.estado_dam}). "
-                    "Anular este pago de proforma la haría retroceder a PENDIENTE PAGO PROFORMA y perder ese avance. "
-                    "Solicite la anulación al Administrador.")
-        )
-
-    id_gasto_afectado = pago.id_gasto
-    es_ajuste_actual = pago.es_ajuste_sistema
-
-    try:
-        # Reversión de Dinero al Voucher
-        if pago.voucher_rel:
-            pago.voucher_rel.saldo_disponible += pago.monto_moneda_origen
-            
-        # 1. Respaldo del pago principal
-        cols_respaldo = {c.name for c in models.PagoEliminado.__table__.columns}
-        datos = {c.name: getattr(pago, c.name) for c in pago.__table__.columns if c.name in cols_respaldo}
-        snapshot = {
-            "Voucher": pago.voucher_rel.numero_operacion if pago.voucher_rel else "N/A",
-            "Banco": pago.voucher_rel.banco_rel.nombre if (pago.voucher_rel and pago.voucher_rel.banco_rel) else "N/A",
-            "Importador": pago.importador.nombre if pago.importador else "N/A",
-            "Concepto": pago.concepto_rel.nombre if pago.concepto_rel else "N/A",
-            "DAM": pago.dam.numero_de_dam if pago.dam else "N/A",
-            "Ref. Gasto": f"{pago.gasto_rel.monto_original} {pago.gasto_rel.moneda}" if pago.gasto_rel else "N/A"
-        }
-        respaldo = models.PagoEliminado(
-            **datos, 
-            motivo_eliminacion=req.motivo, 
-            usuario_id=current_user.id_usuario,
-            nombre_usuario_ejecutor=current_user.username,
-            identificador_principal=f"Pago {pago.id_pago}",
-            detalles_legibles=snapshot
-        )
-        db.add(respaldo)
-        
-        # 2. Ejecución Física del pago principal
-        db.delete(pago)
-        db.flush() 
-        
-        # 3. Lógica Contable: Reversión ZD y Recálculo Dinámico
-        if id_gasto_afectado:
-            gasto = db.query(models.RegistroGasto).filter(models.RegistroGasto.id_gasto == id_gasto_afectado).first()
-            
-            if gasto:
-                # A. Reversión de Ajuste ZD huérfano
-                if not es_ajuste_actual:
-                    pago_zd = db.query(models.RegistroPago).filter(
-                        models.RegistroPago.id_gasto == id_gasto_afectado,
-                        models.RegistroPago.es_ajuste_sistema == True
-                    ).first()
-                    
-                    if pago_zd:
-                        if pago_zd.voucher_rel:
-                            pago_zd.voucher_rel.saldo_disponible += pago_zd.monto_moneda_origen
-                        
-                        datos_zd = {c.name: getattr(pago_zd, c.name) for c in pago_zd.__table__.columns if c.name in cols_respaldo}
-                        snapshot_zd = {
-                            "Voucher": pago_zd.voucher_rel.numero_operacion if pago_zd.voucher_rel else "N/A",
-                            "Banco": pago_zd.voucher_rel.banco_rel.nombre if (pago_zd.voucher_rel and pago_zd.voucher_rel.banco_rel) else "N/A",
-                            "Importador": pago_zd.importador.nombre if pago_zd.importador else "N/A",
-                            "Concepto": pago_zd.concepto_rel.nombre if pago_zd.concepto_rel else "N/A",
-                            "DAM": pago_zd.dam.numero_de_dam if pago_zd.dam else "N/A",
-                            "Ref. Gasto": f"{pago_zd.gasto_rel.monto_original} {pago_zd.gasto_rel.moneda}" if pago_zd.gasto_rel else "N/A"
-                        }
-                        respaldo_zd = models.PagoEliminado(
-                            **datos_zd,
-                            motivo_eliminacion=f"Reversión contable automática por eliminación del pago padre ID: {id_pago}",
-                            usuario_id=current_user.id_usuario,
-                            nombre_usuario_ejecutor=current_user.username,
-                            identificador_principal=f"Pago ZD {pago_zd.id_pago}",
-                            detalles_legibles=snapshot_zd
-                        )
-                        db.add(respaldo_zd)
-                        db.delete(pago_zd)
-                        db.flush() 
-                
-                # B. Cálculo de saldos dinámicos según la moneda del gasto
-                if gasto.moneda == "USD":
-                    case_expr = case(
-                        (models.RegistroPago.moneda == "USD", models.RegistroPago.importe),
-                        (models.RegistroPago.moneda == "PEN", models.RegistroPago.importe / func.coalesce(models.RegistroPago.tipo_cambio_aplicado, models.RegistroPago.tipo_cambio, 1)),
-                        else_=0
-                    )
-                else: # gasto.moneda == "PEN"
-                    case_expr = case(
-                        (models.RegistroPago.moneda == "PEN", models.RegistroPago.importe),
-                        (models.RegistroPago.moneda == "USD", models.RegistroPago.importe * func.coalesce(models.RegistroPago.tipo_cambio_aplicado, models.RegistroPago.tipo_cambio, 1)),
-                        else_=0
-                    )
-
-                total_pagado_base = db.query(func.sum(case_expr)).filter(
-                    models.RegistroPago.id_gasto == id_gasto_afectado,
-                    models.RegistroPago.estado_registro == "ACTIVO"
-                ).scalar()
-                
-                total_pagado_base = (Decimal(str(total_pagado_base)) if total_pagado_base else Decimal("0.00")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                monto_gasto_base = Decimal(str(gasto.monto_original)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                
-                saldo_pendiente = (monto_gasto_base - total_pagado_base).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                margen_tolerancia = Decimal("0.05")
-                
-                # C. Asignación Dinámica del Estado
-                if saldo_pendiente >= monto_gasto_base:
-                    gasto.estado_pago = "PENDIENTE"
-                elif saldo_pendiente > margen_tolerancia:
-                    gasto.estado_pago = "PARCIAL"
-                else:
-                    gasto.estado_pago = "PAGADO"
-                    
-        db.commit()
-
-        transicion = None
-        if id_gasto_afectado and gasto and gasto.id_dam:
-            transicion = evaluar_gatillos_gastos_dam(db, gasto.id_dam)
-
-        mensaje = f"Pago {id_pago} eliminado exitosamente. Saldos recalculados y sincronizados en los registros de auditoría."
-        respuesta = {"mensaje": mensaje, "reversion_dam": None}
-        if transicion and transicion[0] != transicion[1]:
-            dam_rev = db.query(models.DetalleDam).filter(models.DetalleDam.id_dam == gasto.id_dam).first()
-            respuesta["reversion_dam"] = {
-                "numero_de_dam": dam_rev.numero_de_dam if dam_rev else None,
-                "contenedor": dam_rev.maestro.numero_factura if (dam_rev and dam_rev.maestro) else None,
-                "estado_anterior": transicion[0],
-                "estado_nuevo": transicion[1],
-            }
-            respuesta["mensaje"] = (f"{mensaje} ⚠ La DAM {respuesta['reversion_dam']['numero_de_dam']} del contenedor "
-                                    f"{respuesta['reversion_dam']['contenedor']} volvió de '{transicion[0]}' a '{transicion[1]}'.")
-        return respuesta
-    except Exception as e:
-        db.rollback()
-        raise error_interno("Error al eliminar pago", e, 400)
+def eliminar_pago(id_pago: int, req: schemas.EliminacionRequest, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_FINANZAS))):
+    """Anula un pago y recalcula saldos y estados. La lógica completa está en services/pagos.py."""
+    return servicio_pagos.anular_pago(db, id_pago, req.motivo, current_user)
 
 
 # ==========================================
@@ -1383,7 +998,7 @@ def registrar_tipo_cambio(
     datos: schemas.HistorialTipoCambioCreate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: models.Usuario = Depends(RoleChecker([1, 3]))  # 1: Admin, 3: Tesorería
+    current_user: models.Usuario = Depends(RoleChecker(ROLES_FINANZAS))  # 1: Admin, 3: Tesorería
 ):
     """Registra (o corrige) el TC oficial SUNAT de una fecha. Cada cambio queda en la bitácora."""
     compra = Decimal(str(datos.precio_compra)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
@@ -1409,7 +1024,7 @@ def registrar_tipo_cambio(
         db=db,
         id_usuario=current_user.id_usuario,
         endpoint=request.url.path,
-        accion="CORRECCION TIPO CAMBIO" if existente else "REGISTRO TIPO CAMBIO",
+        accion=AccionAuditoria.CORRECCION_TIPO_CAMBIO if existente else AccionAuditoria.REGISTRO_TIPO_CAMBIO,
         detalles=json.dumps({"fecha": str(datos.fecha), "anterior": anterior, "nuevo": {"compra": str(compra), "venta": str(venta)}}),
         ip_address=request.client.host if request.client else "IP Desconocida"
     )

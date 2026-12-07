@@ -1,10 +1,22 @@
 import datetime
 # Agregamos 'Boolean' a las importaciones para el ZAJUSTE
 from sqlalchemy import Column, Integer, String, Numeric, Date, ForeignKey, DateTime, Text, Boolean, JSON, Index
-from sqlalchemy.orm import relationship
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.sql import func
+from sqlalchemy import true as sa_true
+from sqlalchemy.orm import backref, relationship
 from database import Base
+from constantes import (
+    CategoriaProveedor,
+    ClaseAduanera,
+    EstadoDam,
+    EstadoDocumentario,
+    EstadoLevante,
+    EstadoPago,
+    EstadoRegistro,
+    Moneda,
+    StatusLlegada,
+    TipoGasto,
+    TipoValor,
+)
 
 # --- 1. TABLAS CATÁLOGO ---
 
@@ -14,9 +26,12 @@ class CatalogoDocumentoPago(Base):
     id_tipo_doc = Column(Integer, primary_key=True, index=True)
     nombre_documento = Column(String(50), unique=True, nullable=False)
     multiplicador_financiero = Column(Integer, nullable=False)
-    estado_registro = Column(String(20), default="ACTIVO")
-    
-    gastos = relationship("RegistroGasto", back_populates="tipo_doc_rel")
+    # True: el número debe tener formato de comprobante peruano (SERIE-NÚMERO: facturas, boletas, notas).
+    # False: número libre (documento de cobranza de la naviera, recibos, etc.).
+    exige_formato_comprobante = Column(Boolean, nullable=False, default=True, server_default=sa_true())
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
+
+    gastos = relationship("RegistroGasto", back_populates="tipo_doc_rel", passive_deletes="all")
 
 # [NUEVO] Historial automatizado de SUNAT
 class HistorialTipoCambio(Base):
@@ -30,10 +45,12 @@ class CatConceptoPago(Base):
     id_concepto = Column(Integer, primary_key=True, index=True)
     nombre = Column(String(100), unique=True, nullable=False)
     descripcion = Column(Text)
-    tipo_gasto = Column(String(30), default="FIJO_DESPACHO", nullable=False)
-    estado_registro = Column(String(20), default="ACTIVO")
-    pagos = relationship("RegistroPago", back_populates="concepto_rel")
-    gastos = relationship("RegistroGasto", back_populates="concepto_rel")
+    tipo_gasto = Column(String(30), default=TipoGasto.FIJO_DESPACHO, nullable=False)
+    # Papel del concepto en el despacho (TRIBUTO / PERCEPCION / OMC / NINGUNA). Lo lee la máquina de estados.
+    clase_aduanera = Column(String(20), server_default=ClaseAduanera.NINGUNA, default=ClaseAduanera.NINGUNA, nullable=False)
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
+    pagos = relationship("RegistroPago", back_populates="concepto_rel", passive_deletes="all")
+    gastos = relationship("RegistroGasto", back_populates="concepto_rel", passive_deletes="all")
     
 class CatProveedor(Base):
     __tablename__ = "cat_proveedores"
@@ -41,38 +58,51 @@ class CatProveedor(Base):
     nombre = Column(String(200), unique=True, nullable=False)
     ruc = Column(String(11), unique=True)
     # [NUEVO] Clasificación del proveedor
-    categoria = Column(String(30), default="NACIONAL")
-    estado_registro = Column(String(20), default="ACTIVO")
-    
-    gastos = relationship("RegistroGasto", back_populates="proveedor_rel")
+    categoria = Column(String(30), default=CategoriaProveedor.NACIONAL)
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
+    # Agencia de aduanas (grupo) a la que pertenece este RUC; un RUC pertenece a un solo grupo
+    id_agente = Column(Integer, ForeignKey("cat_agentes.id_agente"), nullable=True, index=True)
+
+    gastos = relationship("RegistroGasto", back_populates="proveedor_rel", passive_deletes="all")
+    agente = relationship("CatAgente", back_populates="proveedores")
 
 class CatAlmacen(Base):
     __tablename__ = "cat_almacenes"
     id_almacen = Column(Integer, primary_key=True, index=True)
     nombre = Column(String(100), unique=True, nullable=False)
-    estado_registro = Column(String(20), default="ACTIVO")
+    ubicacion = Column(String(255), nullable=True)
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
 
 class CatBanco(Base):
     __tablename__ = "cat_bancos"
     id_banco = Column(Integer, primary_key=True, index=True)
     nombre = Column(String(100), unique=True, nullable=False)
-    estado_registro = Column(String(20), default="ACTIVO")
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
 
 
 
 class CatAgente(Base):
+    """
+    Agencia de aduanas como GRUPO (marca). Sus RUC son proveedores (cat_proveedores.id_agente): una agencia
+    puede operar con varias empresas, cada una con su RUC, y cada RUC pertenece a un solo grupo.
+    """
     __tablename__ = "cat_agentes"
     id_agente = Column(Integer, primary_key=True, index=True)
     nombre = Column(String(100), unique=True, nullable=False)
-    ruc = Column(String(11), unique=True)
-    estado_registro = Column(String(20), default="ACTIVO")
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
+
+    proveedores = relationship("CatProveedor", back_populates="agente", order_by="CatProveedor.nombre", passive_deletes="all")
+
+    @property
+    def cantidad_rucs(self) -> int:
+        return len(self.proveedores)
 
 class CatImportador(Base):
     __tablename__ = "cat_importadores"
     id_importador = Column(Integer, primary_key=True, index=True)
     nombre = Column(String(150), unique=True, nullable=False)
     ruc = Column(String(11), unique=True)
-    estado_registro = Column(String(20), default="ACTIVO")
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
 
 # --- 1.5 VOUCHERS BANCARIOS ---
 
@@ -87,7 +117,7 @@ class VoucherBancario(Base):
     saldo_disponible = Column(Numeric(15, 2), nullable=False)
     moneda = Column(String(3), nullable=False) # 'USD' o 'PEN'
     fecha_transferencia = Column(Date, nullable=False)
-    estado_registro = Column(String(20), default="ACTIVO")
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
 
     __table_args__ = (
         Index("idx_voucher_fecha_estado", "fecha_transferencia", "estado_registro"),
@@ -98,7 +128,7 @@ class VoucherBancario(Base):
 
     banco_rel = relationship("CatBanco")
     importador_rel = relationship("CatImportador")
-    pagos_rel = relationship("RegistroPago", back_populates="voucher_rel")
+    pagos_rel = relationship("RegistroPago", back_populates="voucher_rel", passive_deletes="all")
 
 # --- 2. TABLAS PRINCIPALES ---
 
@@ -116,10 +146,10 @@ class MaestroImportacion(Base):
     documento_transporte = Column(String(100))
     fecha_embarque = Column(Date)
     fecha_arribo = Column(Date, nullable=True)
-    status_llegada = Column(String(50), nullable=True, default="EN TRÁNSITO")
-    estado_levante = Column(String(50), nullable=True, default="SIN LEVANTE")
+    status_llegada = Column(String(50), nullable=True, default=StatusLlegada.EN_TRANSITO)
+    estado_levante = Column(String(50), nullable=True, default=EstadoLevante.SIN_LEVANTE)
     # [NUEVO] Máquina de Estados Dual y Cronómetro Logístico
-    estado_documentario = Column(String(50), server_default="SIN NUMERAR", default="SIN NUMERAR", nullable=False)
+    estado_documentario = Column(String(50), server_default=EstadoDocumentario.SIN_NUMERAR, default=EstadoDocumentario.SIN_NUMERAR, nullable=False)
     fecha_levante_maestro = Column(Date, nullable=True)
     fecha_recepcion_almacen = Column(Date, nullable=True)
     id_almacen = Column(Integer, ForeignKey("cat_almacenes.id_almacen"), nullable=True)
@@ -127,14 +157,14 @@ class MaestroImportacion(Base):
     flete_usd = Column(Numeric(15, 2))
     cfr_usd = Column(Numeric(15, 2))
     venta_sucesiva = Column(String(50))
-    tipo_valor = Column(String(50), default="DEFINITIVO")
+    tipo_valor = Column(String(50), default=TipoValor.DEFINITIVO)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
-    dams = relationship("DetalleDam", back_populates="maestro")
+    dams = relationship("DetalleDam", back_populates="maestro", passive_deletes="all")
     agente_rel = relationship("CatAgente")
     importador_rel = relationship("CatImportador")
     proveedor_rel = relationship("CatProveedor")
     almacen_rel = relationship("CatAlmacen")
-    estado_registro = Column(String(20), default="ACTIVO")
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
     
     # [NUEVO] Bloqueo Optimista
     version = Column(Integer, default=1, nullable=False)
@@ -155,39 +185,39 @@ class DetalleDam(Base):
     # [NUEVO] Control de Aforo Físico
     aforo_realizado = Column(Boolean, default=False)
     # [NUEVO] Máquina de Estados Individual de la DAM
-    estado_dam = Column(String(50), server_default="NUMERADA / EN EVALUACIÓN", default="NUMERADA / EN EVALUACIÓN", nullable=False)
+    estado_dam = Column(String(50), server_default=EstadoDam.NUMERADA, default=EstadoDam.NUMERADA, nullable=False)
     fecha_levante = Column(Date, nullable=True)
     
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     maestro = relationship("MaestroImportacion", back_populates="dams")
-    pagos = relationship("RegistroPago", back_populates="dam")
-    gastos = relationship("RegistroGasto", back_populates="dam")
+    pagos = relationship("RegistroPago", back_populates="dam", passive_deletes="all")
+    gastos = relationship("RegistroGasto", back_populates="dam", passive_deletes="all")
 
 class RegistroGasto(Base):
     __tablename__ = "registro_gastos"
     __table_args__ = (
-        Index("idx_gasto_vencimiento_id", "fecha_vencimiento", "id_gasto"),
+        Index("idx_gasto_emision_id", "fecha_emision", "id_gasto"),
         Index("idx_gasto_dam_created", "id_dam", "created_at"),
     )
     id_gasto = Column(Integer, primary_key=True, index=True)
     id_dam = Column(Integer, ForeignKey("detalle_dams.id_dam"), nullable=False)
     id_concepto = Column(Integer, ForeignKey("cat_conceptos_pagos.id_concepto"), nullable=False)
     monto_original = Column(Numeric(15, 2), nullable=False)
-    moneda = Column(String(3), default="USD", nullable=False)
-    estado_pago = Column(String(50), default="PENDIENTE")
-    estado_registro = Column(String(20), default="ACTIVO")
+    moneda = Column(String(3), default=Moneda.USD, nullable=False)
+    estado_pago = Column(String(50), default=EstadoPago.PENDIENTE)
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     # [NUEVO] Control Documental y Proveedores
     id_proveedor = Column(Integer, ForeignKey("cat_proveedores.id_proveedor"))
     id_tipo_doc = Column(Integer, ForeignKey("catalogo_documentos_pago.id_tipo_doc"))
     numero_documento = Column(String(50))
-    fecha_vencimiento = Column(Date)
+    fecha_emision = Column(Date)   # fecha de emisión del documento (factura, cobranza, C.D.A.)
     observaciones = Column(Text, nullable=True)
 
     dam = relationship("DetalleDam", back_populates="gastos")
     concepto_rel = relationship("CatConceptoPago", back_populates="gastos")
-    pagos = relationship("RegistroPago", back_populates="gasto_rel")
+    pagos = relationship("RegistroPago", back_populates="gasto_rel", passive_deletes="all")
     proveedor_rel = relationship("CatProveedor", back_populates="gastos")
     tipo_doc_rel = relationship("CatalogoDocumentoPago", back_populates="gastos")
 
@@ -207,7 +237,7 @@ class RegistroPago(Base):
     id_importador = Column(Integer, ForeignKey("cat_importadores.id_importador"))
     id_gasto = Column(Integer, ForeignKey("registro_gastos.id_gasto"), nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
-    estado_registro = Column(String(20), default="ACTIVO")
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
     
     # Parches de Auditoría
     es_ajuste_sistema = Column(Boolean, default=False)
@@ -221,7 +251,7 @@ class RegistroPago(Base):
     monto_moneda_origen = Column(Numeric(15, 2), nullable=False)
     
     dam = relationship("DetalleDam", back_populates="pagos")
-    importador = relationship("CatImportador", backref="pagos")
+    importador = relationship("CatImportador", backref=backref("pagos", passive_deletes="all"))
     concepto_rel = relationship("CatConceptoPago", back_populates="pagos")
     gasto_rel = relationship("RegistroGasto", back_populates="pagos")
     voucher_rel = relationship("VoucherBancario", back_populates="pagos_rel")
@@ -233,9 +263,9 @@ class CatRol(Base):
     id_rol = Column(Integer, primary_key=True, index=True)
     nombre = Column(String(50), unique=True, nullable=False)
     descripcion = Column(Text)
-    estado_registro = Column(String(20), default="ACTIVO")
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
     
-    usuarios = relationship("Usuario", back_populates="rol")
+    usuarios = relationship("Usuario", back_populates="rol", passive_deletes="all")
 
 class Usuario(Base):
     __tablename__ = "usuarios"
@@ -246,9 +276,11 @@ class Usuario(Base):
     hashed_password = Column(String(255), nullable=False)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
-    
+    # Último cambio de contraseña (UTC): las sesiones emitidas antes dejan de valer (dependencies.get_current_user)
+    clave_cambiada_en = Column(DateTime, nullable=True)
+
     rol = relationship("CatRol", back_populates="usuarios")
-    audit_logs = relationship("AuditLog", back_populates="usuario")
+    audit_logs = relationship("AuditLog", back_populates="usuario", passive_deletes="all")
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
@@ -288,16 +320,16 @@ class MaestroEliminado(AuditoriaMixin, Base):
     documento_transporte = Column(String(100))
     fecha_embarque = Column(Date)
     fecha_arribo = Column(Date, nullable=True)
-    status_llegada = Column(String(50), nullable=True, default="EN TRÁNSITO")
-    estado_levante = Column(String(50), nullable=True, default="SIN LEVANTE")
+    status_llegada = Column(String(50), nullable=True, default=StatusLlegada.EN_TRANSITO)
+    estado_levante = Column(String(50), nullable=True, default=EstadoLevante.SIN_LEVANTE)
     id_almacen = Column(Integer, nullable=True)
     fob_usd = Column(Numeric(15, 2))
     flete_usd = Column(Numeric(15, 2))
     cfr_usd = Column(Numeric(15, 2))
     venta_sucesiva = Column(String(50))
-    tipo_valor = Column(String(50), default="DEFINITIVO")
+    tipo_valor = Column(String(50), default=TipoValor.DEFINITIVO)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
-    estado_registro = Column(String(20), default="ACTIVO")
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
     version = Column(Integer, default=1, nullable=False)
 
 class DamEliminada(AuditoriaMixin, Base):
@@ -319,14 +351,14 @@ class GastoEliminado(AuditoriaMixin, Base):
     id_dam = Column(Integer, nullable=False)
     id_concepto = Column(Integer, nullable=False)
     monto_original = Column(Numeric(15, 2), nullable=False)
-    moneda = Column(String(3), default="USD", nullable=False)
-    estado_pago = Column(String(50), default="PENDIENTE")
-    estado_registro = Column(String(20), default="ACTIVO")
+    moneda = Column(String(3), default=Moneda.USD, nullable=False)
+    estado_pago = Column(String(50), default=EstadoPago.PENDIENTE)
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     id_proveedor = Column(Integer)
     id_tipo_doc = Column(Integer)
     numero_documento = Column(String(50))
-    fecha_vencimiento = Column(Date)
+    fecha_emision = Column(Date)   # fecha de emisión del documento (factura, cobranza, C.D.A.)
     observaciones = Column(Text, nullable=True)
 
 class PagoEliminado(AuditoriaMixin, Base):
@@ -343,7 +375,7 @@ class PagoEliminado(AuditoriaMixin, Base):
     id_importador = Column(Integer)
     id_gasto = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
-    estado_registro = Column(String(20), default="ACTIVO")
+    estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
     es_ajuste_sistema = Column(Boolean, default=False)
     tipo_cambio_aplicado = Column(Numeric(15, 4))
     # [SPRINT 1] Columnas de Voucher

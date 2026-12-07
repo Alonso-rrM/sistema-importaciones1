@@ -8,7 +8,9 @@ from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy import func
 
 import models
-from services.errores import error_interno
+from domain.finanzas import amortizacion_de_pago
+from services.errores import error_interno, rechazar_si_invalido
+from domain.validaciones import normalizar_numero_dam
 import schemas
 from dependencies import get_db, get_current_user, RoleChecker
 from services.audit import registrar_auditoria, registrar_auditoria_sync
@@ -17,6 +19,21 @@ from services.excel_exporter import (
     generar_excel_maestros,
     generar_excel_dams,
     generar_excel_liquidacion_contenedor
+)
+from constantes import (
+    AccionAuditoria,
+    CanalControl,
+    EstadoDam,
+    EstadoDocumentario,
+    EstadoLevante,
+    EstadoPago,
+    EstadoRegistro,
+    Moneda,
+    ROLES_OPERACIONES,
+    Rol,
+    StatusLlegada,
+    TipoGasto,
+    TipoValor,
 )
 
 router = APIRouter(tags=["Operaciones"])
@@ -35,10 +52,20 @@ def validar_dam_garantizada(dam: schemas.DetalleDamCreate):
         )
     return dam
 
+def _rechazar_dam_repetida(db: Session, numero_de_dam: str, excepto_id: Optional[int] = None) -> None:
+    """Un N° de DAM identifica una sola declaración: si ya está registrado, se informa dónde."""
+    consulta = db.query(models.DetalleDam).filter(models.DetalleDam.numero_de_dam == numero_de_dam)
+    if excepto_id is not None:
+        consulta = consulta.filter(models.DetalleDam.id_dam != excepto_id)
+    existente = consulta.first()
+    if existente:
+        factura = existente.maestro.numero_factura if existente.maestro else "otro contenedor"
+        raise HTTPException(status_code=400, detail=f"La DAM {numero_de_dam} ya está registrada (contenedor {factura}).")
+
+
 ESTRATEGIAS_VALIDACION_DAM = {
-    "DEFINITIVO": validar_dam_definitiva,
-    "GARANTIZADO": validar_dam_garantizada,
-    "PROVISIONAL": validar_dam_garantizada  # Retrocompatibilidad
+    TipoValor.DEFINITIVO: validar_dam_definitiva,
+    TipoValor.GARANTIZADO: validar_dam_garantizada,
 }
 
 # --- MÁQUINA DE ESTADOS DAM: TRANSICIONES MANUALES PERMITIDAS ---
@@ -46,23 +73,23 @@ ESTRATEGIAS_VALIDACION_DAM = {
 # (services/state_machine.py) y nunca se aceptan desde el cliente.
 # Formato: estado_origen -> {estado_destino: tipos_valor permitidos (None = cualquiera)}
 TRANSICIONES_MANUALES_DAM = {
-    "PENDIENTE DE AFORO": {
-        "CON LEVANTE": None,                       # Aforo conforme
-        "OBSERVADA / NOTIFICADA": None,            # Reportar observación SUNAT
+    EstadoDam.PENDIENTE_AFORO: {
+        EstadoDam.CON_LEVANTE: None,                       # Aforo conforme
+        EstadoDam.OBSERVADA: None,            # Reportar observación SUNAT
     },
-    "OBSERVADA / NOTIFICADA": {
-        "EN REVISIÓN": {"DEFINITIVO"},             # Subir sustento (definitivo)
-        "CON LEVANTE (GARANTÍA ACTIVA)": {"GARANTIZADO", "PROVISIONAL"},  # Art. 160 LGA
+    EstadoDam.OBSERVADA: {
+        EstadoDam.EN_REVISION: {TipoValor.DEFINITIVO},             # Subir sustento (definitivo)
+        EstadoDam.CON_LEVANTE_GARANTIA_ACTIVA: {TipoValor.GARANTIZADO},  # Art. 160 LGA
     },
-    "EN REVISIÓN": {
-        "CON LEVANTE": None,                       # Diligencia conforme
+    EstadoDam.EN_REVISION: {
+        EstadoDam.CON_LEVANTE: None,                       # Diligencia conforme
     },
-    "CON LEVANTE (GARANTÍA ACTIVA)": {
-        "EN REVISIÓN OMC (POST-LEVANTE)": None,
-        "GARANTÍA CERRADA / LIQUIDADA": None,
+    EstadoDam.CON_LEVANTE_GARANTIA_ACTIVA: {
+        EstadoDam.EN_REVISION_OMC: None,
+        EstadoDam.GARANTIA_CERRADA: None,
     },
-    "EN REVISIÓN OMC (POST-LEVANTE)": {
-        "GARANTÍA CERRADA / LIQUIDADA": None,
+    EstadoDam.EN_REVISION_OMC: {
+        EstadoDam.GARANTIA_CERRADA: None,
     },
 }
 
@@ -74,7 +101,7 @@ def validar_transicion_dam(estado_actual: str, estado_nuevo: str, tipo_valor: st
     destinos = TRANSICIONES_MANUALES_DAM.get(estado_actual or "", {})
     if estado_nuevo in destinos:
         tipos = destinos[estado_nuevo]
-        if tipos is None or (tipo_valor or "DEFINITIVO") in tipos:
+        if tipos is None or (tipo_valor or TipoValor.DEFINITIVO) in tipos:
             return
     if es_admin:
         return
@@ -88,12 +115,22 @@ def validar_transicion_dam(estado_actual: str, estado_nuevo: str, tipo_valor: st
 # 1. MAESTRO IMPORTACIONES (OPERACIONES)
 # ==========================================
 
+def _rechazar_factura_repetida(db: Session, numero_factura: str, excepto_id: Optional[int] = None) -> None:
+    """El N° de factura identifica al expediente: si ya existe, se informa con un mensaje claro."""
+    consulta = db.query(models.MaestroImportacion.id_maestro).filter(models.MaestroImportacion.numero_factura == numero_factura)
+    if excepto_id is not None:
+        consulta = consulta.filter(models.MaestroImportacion.id_maestro != excepto_id)
+    if consulta.first():
+        raise HTTPException(status_code=400, detail=f"Ya existe un expediente con la factura {numero_factura}.")
+
+
 @router.post("/maestros/", response_model=schemas.MaestroImportacion)
-def crear_maestro(maestro: schemas.MaestroImportacionCreate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker([1, 2]))):
+def crear_maestro(maestro: schemas.MaestroImportacionCreate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES))):
+    _rechazar_factura_repetida(db, maestro.numero_factura)
     datos = maestro.model_dump()
     # Campos calculados por la máquina de estados: nunca se aceptan del cliente al crear
-    datos.update({"estado_documentario": "SIN NUMERAR", "estado_levante": "SIN LEVANTE", "fecha_levante_maestro": None, "version": 1})
-    if datos.get("status_llegada") == "EN ALMACÉN" and not datos.get("fecha_recepcion_almacen"):
+    datos.update({"estado_documentario": EstadoDocumentario.SIN_NUMERAR, "estado_levante": EstadoLevante.SIN_LEVANTE, "fecha_levante_maestro": None, "version": 1})
+    if datos.get("status_llegada") == StatusLlegada.EN_ALMACEN and not datos.get("fecha_recepcion_almacen"):
         raise HTTPException(status_code=400, detail="Para registrar el contenedor EN ALMACÉN debe indicar la fecha de recepción en almacén.")
     nuevo_maestro = models.MaestroImportacion(**datos)
     
@@ -113,14 +150,14 @@ def crear_maestro(maestro: schemas.MaestroImportacionCreate, db: Session = Depen
     return nuevo_maestro
 
 @router.put("/maestros/{id_maestro}", response_model=schemas.MaestroImportacion)
-def actualizar_maestro(id_maestro: int, maestro_editado: schemas.MaestroImportacionUpdate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker([1, 2]))):
+def actualizar_maestro(id_maestro: int, maestro_editado: schemas.MaestroImportacionUpdate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES))):
     db_maestro = db.query(models.MaestroImportacion).filter(models.MaestroImportacion.id_maestro == id_maestro).first()
     
     if not db_maestro:
         raise HTTPException(status_code=404, detail="Maestro de importación no encontrado")
         
     # Regla Crítica: Si ya está en ATE. TOTAL, se bloquea la edición normal
-    if db_maestro.estado_documentario == "ATE. TOTAL" and current_user.id_rol != 1:
+    if db_maestro.estado_documentario == EstadoDocumentario.ATENCION_TOTAL and current_user.id_rol != Rol.SUPERADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, 
             detail="Operación Denegada: Los registros con ATENCIÓN TOTAL están blindados. Solicita desbloqueo al Administrador."
@@ -129,11 +166,11 @@ def actualizar_maestro(id_maestro: int, maestro_editado: schemas.MaestroImportac
     update_data = maestro_editado.model_dump(exclude_unset=True)
     
     # Prevención de Bypass: estado_documentario y estado_levante son calculados reactivamente por la máquina de estados
-    if "estado_documentario" in update_data and current_user.id_rol != 1:
+    if "estado_documentario" in update_data and current_user.id_rol != Rol.SUPERADMIN:
         del update_data["estado_documentario"]
-    if "estado_levante" in update_data and current_user.id_rol != 1:
+    if "estado_levante" in update_data and current_user.id_rol != Rol.SUPERADMIN:
         del update_data["estado_levante"]
-    if "fecha_levante_maestro" in update_data and current_user.id_rol != 1:
+    if "fecha_levante_maestro" in update_data and current_user.id_rol != Rol.SUPERADMIN:
         del update_data["fecha_levante_maestro"]  # La sella el cronómetro logístico de la máquina de estados
 
     # Bloqueo optimista real: la versión que el cliente leyó debe coincidir con la actual.
@@ -148,13 +185,23 @@ def actualizar_maestro(id_maestro: int, maestro_editado: schemas.MaestroImportac
     # Integridad física: EN ALMACÉN exige fecha de recepción
     status_final = update_data.get("status_llegada", db_maestro.status_llegada)
     fecha_recepcion_final = update_data["fecha_recepcion_almacen"] if "fecha_recepcion_almacen" in update_data else db_maestro.fecha_recepcion_almacen
-    if status_final == "EN ALMACÉN" and not fecha_recepcion_final:
+    if status_final == StatusLlegada.EN_ALMACEN and not fecha_recepcion_final:
         raise HTTPException(status_code=400, detail="Para pasar el contenedor a EN ALMACÉN debe indicar la fecha de recepción en almacén.")
+
+    if update_data.get("numero_factura") and update_data["numero_factura"] != db_maestro.numero_factura:
+        _rechazar_factura_repetida(db, update_data["numero_factura"], excepto_id=id_maestro)
+
+    # Fechas coherentes (se revisan solo si cambia alguna: puede haber expedientes antiguos inconsistentes)
+    if any(campo in update_data and update_data[campo] != getattr(db_maestro, campo) for campo in ("fecha_embarque", "fecha_arribo")):
+        embarque = update_data["fecha_embarque"] if "fecha_embarque" in update_data else db_maestro.fecha_embarque
+        arribo = update_data["fecha_arribo"] if "fecha_arribo" in update_data else db_maestro.fecha_arribo
+        if embarque and arribo and arribo < embarque:
+            raise HTTPException(status_code=422, detail="La fecha de arribo no puede ser anterior a la fecha de embarque.")
 
     # El tipo de valor (DEFINITIVO/GARANTIZADO) define qué levantes son legales: no puede cambiarse
     # cuando alguna DAM ya avanzó en su trámite aduanero (salvo Administrador).
-    if "tipo_valor" in update_data and update_data["tipo_valor"] != db_maestro.tipo_valor and current_user.id_rol != 1:
-        dams_avanzadas = [d for d in db_maestro.dams if d.estado_dam not in (None, "NUMERADA / EN EVALUACIÓN")]
+    if "tipo_valor" in update_data and update_data["tipo_valor"] != db_maestro.tipo_valor and current_user.id_rol != Rol.SUPERADMIN:
+        dams_avanzadas = [d for d in db_maestro.dams if d.estado_dam not in (None, EstadoDam.NUMERADA)]
         if dams_avanzadas:
             raise HTTPException(status_code=400, detail="No se puede cambiar el tipo de valor: hay DAMs con trámite aduanero en curso. Solicítelo al Administrador.")
 
@@ -189,7 +236,7 @@ async def desbloquear_maestro_con_levante(
     db: Session = Depends(get_db),
     current_user: models.Usuario = Depends(get_current_user)
 ):
-    if current_user.id_rol != 1:
+    if current_user.id_rol != Rol.SUPERADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, 
             detail="Acceso Restringido: Solo el Administrador del Sistema puede abrir un candado post-levante."
@@ -200,14 +247,14 @@ async def desbloquear_maestro_con_levante(
         raise HTTPException(status_code=404, detail="Maestro de importación no encontrado")
 
     try:
-        maestro.estado_levante = "SIN LEVANTE"
+        maestro.estado_levante = EstadoLevante.SIN_LEVANTE
         db.flush()
         
         await registrar_auditoria(
             db=db,
             id_usuario=current_user.id_usuario,
             endpoint=request.url.path,
-            accion="DESBLOQUEO LEVANTE",
+            accion=AccionAuditoria.DESBLOQUEO_LEVANTE,
             detalles=f'{{"id_maestro": {id_maestro}, "nuevo_estado": "SIN LEVANTE"}}',
             ip_address=request.client.host if request.client else "IP Desconocida"
         )
@@ -226,7 +273,7 @@ async def autorizar_levante(
     id_maestro: int, 
     request: Request,
     db: Session = Depends(get_db), 
-    current_user: models.Usuario = Depends(RoleChecker([1, 2])) # 1: Admin, 2: Logística
+    current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES)) # 1: Admin, 2: Logística
 ):
     # 1. Buscar el maestro
     maestro = db.query(models.MaestroImportacion).filter(models.MaestroImportacion.id_maestro == id_maestro).first()
@@ -239,7 +286,7 @@ async def autorizar_levante(
 
     # 2. Máquina de Estados: Matriz de Canales
     for dam in maestro.dams:
-        if dam.canal_control == 'ROJO' and maestro.tipo_valor == 'DEFINITIVO':
+        if dam.canal_control == CanalControl.ROJO and maestro.tipo_valor == TipoValor.DEFINITIVO:
             if not dam.aforo_realizado:
                 raise HTTPException(
                     status_code=400, 
@@ -248,7 +295,7 @@ async def autorizar_levante(
 
     # 3. Aplicar el Levante y Auditoría Atómica
     try:
-        maestro.estado_levante = 'CON LEVANTE'
+        maestro.estado_levante = EstadoLevante.CON_LEVANTE
         db.flush()
 
         # 4. Bitácora de Auditoría
@@ -258,7 +305,7 @@ async def autorizar_levante(
             db=db,
             id_usuario=current_user.id_usuario,
             endpoint=request.url.path,
-            accion="AUTORIZACION LEVANTE",
+            accion=AccionAuditoria.AUTORIZACION_LEVANTE,
             detalles=detalles_auditoria,
             ip_address=request.client.host if request.client else "IP Desconocida"
         )
@@ -275,8 +322,8 @@ async def autorizar_levante(
 @router.get("/maestros/lookup", response_model=List[schemas.MaestroLookup])
 def lookup_maestros(db: Session = Depends(get_db), current_user: models.Usuario = Depends(get_current_user)):
     # Retorna solo las columnas necesarias (hasta 2000 activos) sin join pesado
-    query = db.query(models.MaestroImportacion.id_maestro, models.MaestroImportacion.numero_factura, models.MaestroImportacion.n_cont_fisico, models.MaestroImportacion.tipo_valor)\
-              .filter(models.MaestroImportacion.estado_registro == "ACTIVO")\
+    query = db.query(models.MaestroImportacion.id_maestro, models.MaestroImportacion.numero_factura, models.MaestroImportacion.n_cont_fisico, models.MaestroImportacion.tipo_valor, models.MaestroImportacion.id_agente)\
+              .filter(models.MaestroImportacion.estado_registro == EstadoRegistro.ACTIVO)\
               .order_by(models.MaestroImportacion.id_maestro.desc())\
               .limit(2000).all()
     return query
@@ -293,7 +340,7 @@ def listar_facturas(
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(get_current_user)
 ):
-    filtros = [models.MaestroImportacion.estado_registro == "ACTIVO"]
+    filtros = [models.MaestroImportacion.estado_registro == EstadoRegistro.ACTIVO]
     if search:
         termino = f"%{search.strip()}%"
         filtros.append(
@@ -340,7 +387,7 @@ def exportar_maestros_excel(
     db: Session = Depends(get_db),
     current_user: models.Usuario = Depends(get_current_user)
 ):
-    filtros = [models.MaestroImportacion.estado_registro == "ACTIVO"]
+    filtros = [models.MaestroImportacion.estado_registro == EstadoRegistro.ACTIVO]
     if search:
         termino = f"%{search.strip()}%"
         filtros.append(
@@ -408,21 +455,21 @@ def estado_cuenta_factura(
 
         # 1. Sumar gastos de la DAM
         for gasto in dam.gastos:
-            if gasto.estado_registro == "ACTIVO":
+            if gasto.estado_registro == EstadoRegistro.ACTIVO:
                 monto_original = Decimal(str(gasto.monto_original)) if gasto.monto_original else Decimal("0.00")
-                if gasto.moneda == "USD":
+                if gasto.moneda == Moneda.USD:
                     total_gastos_dam_pen += monto_original * tipo_cambio_referencial
                 else:
                     total_gastos_dam_pen += monto_original
 
         # 2. Sumar pagos de la DAM
         for pago in dam.pagos:
-            if pago.estado_registro == "ACTIVO":
+            if pago.estado_registro == EstadoRegistro.ACTIVO:
                 importe = Decimal(str(pago.importe)) if pago.importe else Decimal("0.00")
-                if pago.moneda == "USD":
+                if pago.moneda == Moneda.USD:
                     tc_pago = Decimal(str(pago.tipo_cambio)) if pago.tipo_cambio else Decimal("1.00")
                     total_pagado_dam_pen += importe * tc_pago
-                elif pago.moneda == "PEN":
+                elif pago.moneda == Moneda.PEN:
                     total_pagado_dam_pen += importe
 
         saldo_pendiente_dam_pen = total_gastos_dam_pen - total_pagado_dam_pen
@@ -496,19 +543,19 @@ def obtener_datos_liquidacion_contenedor(id_maestro: int, db: Session, tc_ref: D
     total_pen_pagado = Decimal("0.00")
 
     subtotales_etapa = {
-        "FIJO_DESPACHO": {"usd": Decimal("0.00"), "pen": Decimal("0.00")},
-        "POST_LEVANTE": {"usd": Decimal("0.00"), "pen": Decimal("0.00")},
-        "EXTRAORDINARIO": {"usd": Decimal("0.00"), "pen": Decimal("0.00")},
+        TipoGasto.FIJO_DESPACHO: {"usd": Decimal("0.00"), "pen": Decimal("0.00")},
+        TipoGasto.POST_LEVANTE: {"usd": Decimal("0.00"), "pen": Decimal("0.00")},
+        TipoGasto.EXTRAORDINARIO: {"usd": Decimal("0.00"), "pen": Decimal("0.00")},
     }
 
     for dam in maestro.dams:
         for g in dam.gastos:
-            if g.estado_registro != "ACTIVO":
+            if g.estado_registro != EstadoRegistro.ACTIVO:
                 continue
 
             monto_orig = Decimal(str(g.monto_original)) if g.monto_original else Decimal("0.00")
-            moneda_g = g.moneda or "USD"
-            etapa = g.concepto_rel.tipo_gasto if (g.concepto_rel and g.concepto_rel.tipo_gasto) else "FIJO_DESPACHO"
+            moneda_g = g.moneda or Moneda.USD
+            etapa = g.concepto_rel.tipo_gasto if (g.concepto_rel and g.concepto_rel.tipo_gasto) else TipoGasto.FIJO_DESPACHO
             if etapa not in subtotales_etapa:
                 subtotales_etapa[etapa] = {"usd": Decimal("0.00"), "pen": Decimal("0.00")}
 
@@ -516,22 +563,9 @@ def obtener_datos_liquidacion_contenedor(id_maestro: int, db: Session, tc_ref: D
             pagos_detalle = []
             if g.pagos:
                 for p in g.pagos:
-                    if p.estado_registro == "ACTIVO" and p.importe:
+                    if p.estado_registro == EstadoRegistro.ACTIVO and p.importe:
                         imp = Decimal(str(p.importe))
-                        tc_p = Decimal(str(p.tipo_cambio_aplicado or p.tipo_cambio or "1.00"))
-                        if tc_p <= Decimal("0.00"):
-                            tc_p = Decimal("1.00")
-                        
-                        if moneda_g == p.moneda:
-                            pagado_linea = imp
-                        elif moneda_g == "USD" and p.moneda == "PEN":
-                            pagado_linea = imp / tc_p
-                        elif moneda_g == "PEN" and p.moneda == "USD":
-                            pagado_linea = imp * tc_p
-                        else:
-                            pagado_linea = imp
-                        
-                        total_pagado += pagado_linea
+                        total_pagado += amortizacion_de_pago(p, moneda_g)
 
                         v_rel = p.voucher_rel
                         banco_nom = v_rel.banco_rel.nombre if (v_rel and v_rel.banco_rel) else "Banco"
@@ -547,7 +581,7 @@ def obtener_datos_liquidacion_contenedor(id_maestro: int, db: Session, tc_ref: D
 
             saldo = max(Decimal("0.00"), monto_orig - total_pagado)
 
-            if moneda_g == "USD":
+            if moneda_g == Moneda.USD:
                 total_usd_orig += monto_orig
                 total_usd_pagado += total_pagado
                 subtotales_etapa[etapa]["usd"] += monto_orig
@@ -568,19 +602,19 @@ def obtener_datos_liquidacion_contenedor(id_maestro: int, db: Session, tc_ref: D
                 "tipo_doc_nombre": g.tipo_doc_rel.nombre_documento if g.tipo_doc_rel else "-",
                 "numero_documento": g.numero_documento or "-",
                 "concepto_nombre": g.concepto_rel.nombre if g.concepto_rel else "-",
-                "fecha_vencimiento": str(g.fecha_vencimiento) if g.fecha_vencimiento else None,
+                "fecha_emision": str(g.fecha_emision) if g.fecha_emision else None,
                 "moneda": moneda_g,
                 "monto_original": float(monto_orig),
                 "total_pagado": float(total_pagado),
                 "saldo_pendiente": float(saldo),
-                "estado_pago": g.estado_pago or "PENDIENTE",
+                "estado_pago": g.estado_pago or EstadoPago.PENDIENTE,
                 "tipo_cambio_ref": float(tc_ref),
                 "equivalente_usd": round(float(equiv_usd), 2),
                 "pagos_detalle": pagos_detalle
             })
 
-    orden_etapas = {"FIJO_DESPACHO": 1, "POST_LEVANTE": 2, "EXTRAORDINARIO": 3}
-    gastos_list.sort(key=lambda x: (orden_etapas.get(x["tipo_gasto"], 99), x["fecha_vencimiento"] or "", x["id_gasto"]))
+    orden_etapas = {TipoGasto.FIJO_DESPACHO: 1, TipoGasto.POST_LEVANTE: 2, TipoGasto.EXTRAORDINARIO: 3}
+    gastos_list.sort(key=lambda x: (orden_etapas.get(x["tipo_gasto"], 99), x["fecha_emision"] or "", x["id_gasto"]))
 
     saldo_usd = max(Decimal("0.00"), total_usd_orig - total_usd_pagado)
     saldo_pen = max(Decimal("0.00"), total_pen_orig - total_pen_pagado)
@@ -605,7 +639,7 @@ def obtener_datos_liquidacion_contenedor(id_maestro: int, db: Session, tc_ref: D
         "fecha_arribo": str(maestro.fecha_arribo) if maestro.fecha_arribo else "-",
         "status_llegada": maestro.status_llegada or "-",
         "estado_levante": maestro.estado_levante or "-",
-        "tipo_valor": maestro.tipo_valor or "DEFINITIVO",
+        "tipo_valor": maestro.tipo_valor or TipoValor.DEFINITIVO,
         "fob_usd": float(maestro.fob_usd or 0.0),
         "flete_usd": float(maestro.flete_usd or 0.0),
         "cfr_usd": float(cfr_usd),
@@ -662,7 +696,7 @@ def exportar_liquidacion_gastos_excel_api(
     )
 
 @router.delete("/maestros/{id_maestro}")
-def eliminar_maestro(id_maestro: int, req: schemas.EliminacionRequest, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker([1, 2]))):
+def eliminar_maestro(id_maestro: int, req: schemas.EliminacionRequest, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES))):
     maestro = db.query(models.MaestroImportacion).filter(models.MaestroImportacion.id_maestro == id_maestro).first()
     if not maestro:
         raise HTTPException(status_code=404, detail="Maestro de importación no encontrado")
@@ -802,22 +836,23 @@ def exportar_dams_excel(
     )
 
 @router.post("/dams/", response_model=schemas.DetalleDam)
-def crear_dam(dam: schemas.DetalleDamCreate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker([1, 2]))):
+def crear_dam(dam: schemas.DetalleDamCreate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES))):
     maestro = db.query(models.MaestroImportacion).filter(models.MaestroImportacion.id_maestro == dam.id_maestro).first()
     if not maestro:
         raise HTTPException(status_code=404, detail="El Maestro de Importación asociado no existe en la base de datos.")
-    if maestro.estado_levante == "CON LEVANTE" and current_user.id_rol != 1:
+    if maestro.estado_levante == EstadoLevante.CON_LEVANTE and current_user.id_rol != Rol.SUPERADMIN:
         raise HTTPException(status_code=403, detail="Operación Denegada: No se pueden agregar DAMs a un contenedor que ya cuenta con LEVANTE autorizado.")
-    if maestro.estado_documentario == "ATE. TOTAL" and current_user.id_rol != 1:
+    if maestro.estado_documentario == EstadoDocumentario.ATENCION_TOTAL and current_user.id_rol != Rol.SUPERADMIN:
         raise HTTPException(status_code=403, detail="Operación Denegada: El contenedor está en ATENCIÓN TOTAL.")
 
     estrategia = ESTRATEGIAS_VALIDACION_DAM.get(maestro.tipo_valor)
     if estrategia:
         dam = estrategia(dam)
+    _rechazar_dam_repetida(db, dam.numero_de_dam)
 
     datos_dam = dam.model_dump()
     # Toda DAM nace en el estado inicial: el levante/aforo NUNCA se declara desde el cliente
-    datos_dam["estado_dam"] = "NUMERADA / EN EVALUACIÓN"
+    datos_dam["estado_dam"] = EstadoDam.NUMERADA
     datos_dam["aforo_realizado"] = False
     datos_dam["fecha_levante"] = None
 
@@ -837,30 +872,38 @@ def actualizar_dam(
     dam_editada: schemas.DetalleDamUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: models.Usuario = Depends(RoleChecker([1, 2]))  # 1: Admin, 2: Logística
+    current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES))  # 1: Admin, 2: Logística
 ):
     db_dam = db.query(models.DetalleDam).filter(models.DetalleDam.id_dam == id_dam).first()
 
     if not db_dam:
         raise HTTPException(status_code=404, detail="DAM no encontrada")
 
-    es_admin = current_user.id_rol == 1
+    es_admin = current_user.id_rol == Rol.SUPERADMIN
     update_data = dam_editada.model_dump(exclude_unset=True)
     maestro_actual = db_dam.maestro
 
     # Candado ATE. TOTAL (contenedor actual y, si se reasigna, el contenedor destino)
     if not es_admin:
-        if maestro_actual and maestro_actual.estado_documentario == "ATE. TOTAL":
+        if maestro_actual and maestro_actual.estado_documentario == EstadoDocumentario.ATENCION_TOTAL:
             raise HTTPException(status_code=403, detail="Operación Denegada: El contenedor de esta DAM está en ATENCIÓN TOTAL. Solicita desbloqueo al Administrador.")
         nuevo_id_maestro = update_data.get("id_maestro")
         if nuevo_id_maestro and nuevo_id_maestro != db_dam.id_maestro:
             destino = db.query(models.MaestroImportacion).filter(models.MaestroImportacion.id_maestro == nuevo_id_maestro).first()
             if not destino:
                 raise HTTPException(status_code=404, detail="El contenedor destino no existe.")
-            if destino.estado_documentario == "ATE. TOTAL":
+            if destino.estado_documentario == EstadoDocumentario.ATENCION_TOTAL:
                 raise HTTPException(status_code=403, detail="Operación Denegada: El contenedor destino está en ATENCIÓN TOTAL.")
         # La fecha de levante la sella el motor de estados, no el usuario
         update_data.pop("fecha_levante", None)
+
+    # El N° de DAM se valida solo si cambia (puede haber DAM antiguas registradas con otro formato)
+    if "numero_de_dam" in update_data:
+        if (update_data["numero_de_dam"] or "").strip() == db_dam.numero_de_dam:
+            update_data.pop("numero_de_dam")
+        else:
+            update_data["numero_de_dam"] = rechazar_si_invalido(normalizar_numero_dam, update_data["numero_de_dam"])
+            _rechazar_dam_repetida(db, update_data["numero_de_dam"], excepto_id=id_dam)
 
     estado_anterior = db_dam.estado_dam
     aforo_anterior = db_dam.aforo_realizado
@@ -871,10 +914,10 @@ def actualizar_dam(
         if nuevo_estado is None:
             update_data.pop("estado_dam")
         else:
-            tipo_valor = maestro_actual.tipo_valor if maestro_actual else "DEFINITIVO"
+            tipo_valor = maestro_actual.tipo_valor if maestro_actual else TipoValor.DEFINITIVO
             validar_transicion_dam(estado_anterior, nuevo_estado, tipo_valor, es_admin)
             # "Aforo conforme" certifica el aforo físico
-            if estado_anterior == "PENDIENTE DE AFORO" and nuevo_estado == "CON LEVANTE":
+            if estado_anterior == EstadoDam.PENDIENTE_AFORO and nuevo_estado == EstadoDam.CON_LEVANTE:
                 update_data["aforo_realizado"] = True
 
     for key, value in update_data.items():
@@ -890,7 +933,7 @@ def actualizar_dam(
             db=db,
             id_usuario=current_user.id_usuario,
             endpoint=request.url.path,
-            accion="CAMBIO ESTADO DAM",
+            accion=AccionAuditoria.CAMBIO_ESTADO_DAM,
             detalles=json.dumps({
                 "id_dam": id_dam,
                 "estado_anterior": estado_anterior, "estado_nuevo": db_dam.estado_dam,
@@ -908,12 +951,12 @@ def actualizar_dam(
     return db_dam
 
 @router.delete("/dams/{id_dam}")
-def eliminar_dam(id_dam: int, req: schemas.EliminacionRequest, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker([1, 2]))):
+def eliminar_dam(id_dam: int, req: schemas.EliminacionRequest, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES))):
     dam = db.query(models.DetalleDam).filter(models.DetalleDam.id_dam == id_dam).first()
     if not dam:
         raise HTTPException(status_code=404, detail="DAM no encontrada")
 
-    if dam.maestro and dam.maestro.estado_documentario == "ATE. TOTAL" and current_user.id_rol != 1:
+    if dam.maestro and dam.maestro.estado_documentario == EstadoDocumentario.ATENCION_TOTAL and current_user.id_rol != Rol.SUPERADMIN:
         raise HTTPException(status_code=403, detail="Operación Denegada: El contenedor está en ATENCIÓN TOTAL.")
 
     tiene_gastos = db.query(models.RegistroGasto).filter(models.RegistroGasto.id_dam == id_dam).first()
@@ -979,13 +1022,13 @@ def kpi_gastos_maestro(
             joinedload(models.RegistroGasto.concepto_rel)
         ).filter(
             models.RegistroGasto.id_dam.in_(dam_ids),
-            models.RegistroGasto.estado_registro == "ACTIVO"
+            models.RegistroGasto.estado_registro == EstadoRegistro.ACTIVO
         ).all()
 
     # 3. Obtener Catálogo Completo de Conceptos Fijos Activos
     conceptos_fijos = db.query(models.CatConceptoPago).filter(
-        models.CatConceptoPago.tipo_gasto == "FIJO_DESPACHO",
-        models.CatConceptoPago.estado_registro == "ACTIVO"
+        models.CatConceptoPago.tipo_gasto == TipoGasto.FIJO_DESPACHO,
+        models.CatConceptoPago.estado_registro == EstadoRegistro.ACTIVO
     ).all()
     
     # Función auxiliar para resolver colores dinámicos del semáforo
@@ -1017,22 +1060,22 @@ def kpi_gastos_maestro(
                 "saldo_pendiente": 0.0
             })
         else:
-            if all(g.estado_pago == "PAGADO" for g in gastos_concepto):
+            if all(g.estado_pago == EstadoPago.PAGADO for g in gastos_concepto):
                 fijos_pagados += 1
                 fijos_checklist.append({
                     "nombre_concepto": concepto.nombre,
                     "concepto": concepto.nombre,
-                    "estado": "PAGADO",
+                    "estado": EstadoPago.PAGADO,
                     "saldo_pendiente": 0.0
                 })
             else:
                 fijos_pendientes += 1
                 # Calcular saldo pendiente estimado si existe
-                saldo_est = sum(float(g.monto_original) for g in gastos_concepto if g.estado_pago != "PAGADO")
+                saldo_est = sum(float(g.monto_original) for g in gastos_concepto if g.estado_pago != EstadoPago.PAGADO)
                 fijos_checklist.append({
                     "nombre_concepto": concepto.nombre,
                     "concepto": concepto.nombre,
-                    "estado": "PENDIENTE",
+                    "estado": EstadoPago.PENDIENTE,
                     "saldo_pendiente": saldo_est
                 })
                 
@@ -1042,13 +1085,13 @@ def kpi_gastos_maestro(
     def procesar_dinamico(tipo_gasto_str: str, titulo_str: str):
         gastos_filtrados = [g for g in gastos if g.concepto_rel and g.concepto_rel.tipo_gasto == tipo_gasto_str]
         total = len(gastos_filtrados)
-        pagados = sum(1 for g in gastos_filtrados if g.estado_pago == "PAGADO")
+        pagados = sum(1 for g in gastos_filtrados if g.estado_pago == EstadoPago.PAGADO)
         pendientes = total - pagados
         pct = int((pagados / total) * 100) if total > 0 else 100
         
         checklist = []
         for g in gastos_filtrados:
-            saldo_est = float(g.monto_original) if g.estado_pago != "PAGADO" else 0.0
+            saldo_est = float(g.monto_original) if g.estado_pago != EstadoPago.PAGADO else 0.0
             checklist.append({
                 "nombre_concepto": g.concepto_rel.nombre,
                 "concepto": g.concepto_rel.nombre,
@@ -1074,8 +1117,8 @@ def kpi_gastos_maestro(
             "checklist": checklist
         }
         
-    post_levante_data = procesar_dinamico("POST_LEVANTE", "Gastos Post-Levante")
-    extra_data = procesar_dinamico("EXTRAORDINARIO", "Gastos Extraordinarios")
+    post_levante_data = procesar_dinamico(TipoGasto.POST_LEVANTE, "Gastos Post-Levante")
+    extra_data = procesar_dinamico(TipoGasto.EXTRAORDINARIO, "Gastos Extraordinarios")
     
     # C) GLOBAL (Consolidado integral)
     global_total = fijos_total + post_levante_data["total"] + extra_data["total"]
@@ -1120,9 +1163,9 @@ def kpi_gastos_maestro(
     }
 
     payload_etapas = {
-        "FIJO_DESPACHO": fijo_data,
-        "POST_LEVANTE": post_levante_data,
-        "EXTRAORDINARIO": extra_data,
+        TipoGasto.FIJO_DESPACHO: fijo_data,
+        TipoGasto.POST_LEVANTE: post_levante_data,
+        TipoGasto.EXTRAORDINARIO: extra_data,
         "GLOBAL": global_data
     }
 

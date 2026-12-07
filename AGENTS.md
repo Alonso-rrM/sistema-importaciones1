@@ -1,0 +1,244 @@
+# Contexto para asistentes de IA (y para cualquier persona que retome el proyecto)
+
+> Lee este archivo completo antes de analizar o modificar el código. La instalación y el uso están en `README.md`.
+> Se actualiza al cerrar cada fase del plan de mejora. Si algo aquí contradice al código, manda el código
+> y hay que corregir este archivo.
+
+## 1. Qué es el sistema
+
+Sistema interno de importaciones. Registra los **gastos de cada contenedor** y controla **si se pagaron**.
+No se conecta con SUNAT: solo registra lo que la usuaria ve en el portal.
+
+Estructura del negocio: `Contenedor (maestro) -> DAM -> Gasto -> Pagos`. Los pagos salen de vouchers bancarios.
+Un gasto puede estar en dólares y pagarse en soles (o al revés) con tipo de cambio.
+
+## 2. Tecnologías y estructura
+
+| Capa | Tecnología | Dónde |
+|---|---|---|
+| Backend | Python 3.11+, FastAPI, SQLAlchemy 2, Pydantic 2 | `main.py`, `routers/`, `services/`, `domain/` |
+| Base de datos | PostgreSQL, migraciones con Alembic | `models.py`, `alembic/versions/` |
+| Frontend | React 19, Vite, Tailwind, Axios | `frontend/src/` |
+| Pruebas | pytest + batería de seguridad contra PostgreSQL | `tests/` |
+
+Archivos clave:
+
+- `constantes.py` y `frontend/src/constants/index.js`: valores fijos (roles, estados, monedas...). Son espejo uno del otro.
+- `services/state_machine.py`: máquina de estados. `decidir_estado_dam` es la regla pura de las transiciones
+  automáticas de la DAM (con su tabla documentada); `evaluar_gatillos_gastos_dam` solo la aplica.
+- `services/pagos.py`: registrar y anular pagos, partidos en pasos. Las rutas de `routers/finanzas.py` solo delegan.
+- `domain/`: reglas puras, sin base de datos: amortización de pagos (`finanzas.py`), sugerencia de clase
+  aduanera (`conceptos.py`), abreviación de razón social (`razon_social.py`) y validación de lo que se digita
+  (`validaciones.py`: RUC con dígito verificador, N° de DAM, comprobantes; lanza `ValorInvalido`).
+- `services/mensajes_validacion.py`: traduce los errores 422 de Pydantic a español con el nombre del campo en pantalla.
+- `routers/catalogo_generico.py`: las seis rutas estándar de un catálogo. Bancos, agentes, proveedores,
+  almacenes, importadores y conceptos se DECLARAN en `routers/catalogos.py`.
+- `services/carga_masiva.py`: constructoras por catálogo para la carga desde Excel (patrón Factory).
+- `services/audit_trail.py` REGISTRA los cambios; `services/bitacora_legible.py` los TRADUCE a lenguaje de negocio.
+- `services/sunat.py`: cliente de la consulta de RUC (ApiPeru). `routers/integraciones.py` solo lo expone.
+- `routers/operaciones.py`: contenedores y DAMs. `routers/finanzas.py`: gastos, vouchers, pagos y tipo de cambio.
+- `main.py`: solo arma la aplicación (configuración, middleware y routers).
+- `scripts/verificar_valores.py`: diagnóstico de SOLO LECTURA de valores fuera de catálogo en la base y,
+  como informe aparte, de RUC, N° de DAM y comprobantes guardados que no cumplen las reglas de validación.
+- `tests/casos_validacion.json`: casos de validación que comparten el backend (pytest) y el frontend (`npm test`).
+- `scripts/`: `init_db.py` (base nueva), `seed_inicial.py` (roles y administrador), `crear_usuario.py`,
+  `cargar_plantillas.py` (catálogos de `plantillas/*.xlsx` por la carga masiva de la API), `verificar_valores.py`,
+  `reset_database.sql` (borra todos los datos) y `preparar_base_e2e.py` (solo pruebas).
+- Respaldos (Windows): `scripts/respaldo_automatico.ps1` (pg_dump diario verificado, rotación), `programar_respaldo.ps1`
+  (tarea programada, como Administrador) y `restaurar_respaldo.ps1` (solo a una base NUEVA). Ver README, sección Respaldos.
+- `.env.example`: todas las variables de entorno con su explicación. Si agregas una variable, documéntala ahí.
+- `constantes.DATOS_ROLES_INICIALES`: nombre y descripción de los roles; lo usan `/setup` y `seed_inicial.py`.
+- Usuarios: `routers/usuarios.py` (listar, crear, modificar rol/correo/activo, restablecer contraseña y
+  `PUT /usuarios/me/clave` para la propia) con las reglas de `domain/usuarios.py` (el Administrador no se quita
+  el acceso; siempre queda uno activo). Pantalla: `frontend/src/pages/Usuarios.jsx`.
+- Agencias de aduana: `CatAgente` es un GRUPO (sin RUC propio); sus RUC son proveedores
+  (`CatProveedor.id_agente`). Rutas `/agentes/{id}/rucs` (ver, agregar, quitar) en `routers/catalogos.py`;
+  panel `frontend/src/pages/agentes/RucsDeLaAgencia.jsx`. `utils/proveedores.js` ordena primero los RUC de la
+  agencia del expediente al registrar un gasto.
+- Sesiones: el token lleva `iat`; `dependencies.get_current_user` rechaza los emitidos antes de
+  `Usuario.clave_cambiada_en` (cambiar una contraseña cierra las sesiones anteriores). El usuario, su rol y si
+  está activo se leen de la base en cada petición: desactivar o cambiar el rol rige de inmediato.
+
+Frontend (`frontend/src/`):
+
+- Cada pantalla grande solo COMPONE; sus partes viven en una carpeta con su nombre:
+  `pages/gastos/`, `pages/logistica/`, `pages/pagos/`, `pages/vouchers/`, `pages/conceptos/`.
+- `hooks/useConsulta.js`: TODA carga de datos. `useConsulta(consultar, { inicial, alFallar })` con `consultar`
+  memorizada (`useCallback`/`useMemo`); da `datos`, `cargando`, `recargar()` y `setDatos()`. Descarta respuestas tardías.
+- `context/interaccion.js` (`useInteraccion`): `avisar`, `confirmar` y `pedirDatos`, diálogos propios
+  (`components/ProveedorInteraccion.jsx`). `mensajeDeError(error)` traduce el error del backend.
+- `components/catalogo/PantallaCatalogo.jsx` + `pages/catalogos/definiciones.js`: los siete catálogos
+  (bancos, almacenes, agentes, importadores, proveedores, comprobantes, conceptos) son una DEFINICIÓN, no una pantalla copiada.
+- `components/ModalAnularPago.jsx`: única forma de anular/reversar un pago (Pagos, Gastos y Vouchers);
+  exporta `LARGO_MINIMO_MOTIVO`. `utils/reversion.js` avisa si la anulación le quitó el levante a una DAM.
+- `components/estilosSelect.js`: estilos de react-select (`ESTILO_SELECT_TEAL`, `ESTILO_SELECT_MORADO`).
+- `utils/validaciones.js`: copia de `domain/validaciones.py` para avisar antes de enviar (`validarRuc`,
+  `validarNumeroDam`, `validarComprobante`, `validarCda`, `validarDocumentoGasto`, `validarMonto`, `validarUsuario`,
+  `validarCorreo`, `validarClave`); devuelven `{ valor, error }`. `utils/confirmarCda.js`: aviso si el C.D.A. no es de la DAM.
+- `frontend/e2e/`: pruebas en navegador con Playwright (ver su `README.md`).
+
+## 3. Rama de trabajo (importante)
+
+- El trabajo de mejora vive en la rama **`claude/exciting-einstein-sntfhn`**, no en `main`.
+- `main` sigue en el commit `51aa1eb` (anterior al plan). Si analizas `main`, verás que "faltan" archivos
+  como `constantes.py`, `AGENTS.md`, `pyproject.toml`, `tests/test_*.py` o `scripts/verificar_valores.py`:
+  **no faltan, están en la rama.**
+- Antes de trabajar: `git fetch origin` y `git checkout claude/exciting-einstein-sntfhn` (o `git pull` si ya estás en ella).
+- **No vuelvas a crear** nada de lo listado en la sección 5 sobre `main`: duplicaría el trabajo y causaría conflictos.
+
+## 4. Reglas obligatorias al modificar código
+
+1. **Nunca escribas a mano un valor fijo.** Usa `constantes.py` (`EstadoPago.PAGADO`, `Rol.SUPERADMIN`,
+   `Moneda.USD`...) y en el frontend `src/constants` (`ESTADO_PAGO.PAGADO`, `ROL.SUPERADMIN`...).
+   Hay pruebas y una regla de ESLint que rechazan los textos y números de rol escritos a mano.
+2. **Si agregas o cambias un valor fijo, hazlo en los DOS archivos** de constantes y en
+   `tests/test_constantes.py`. Una prueba verifica que coincidan.
+3. **Todo cambio de esquema va con migración de Alembic** (`alembic/versions/`). `alembic check` debe quedar limpio.
+4. **El dinero siempre con `Decimal`**, nunca `float`, y redondeo `ROUND_HALF_UP` (`domain/finanzas.py`).
+5. **Antes de dar algo por terminado, corre las verificaciones** (sección 6). Deben pasar todas.
+6. No actives restricciones `CHECK` ni validación estricta sobre campos existentes sin antes correr
+   `scripts/verificar_valores.py` contra la base real (puede haber registros antiguos con otros valores).
+7. La clase de un concepto (tributo, percepción, OMC) se lee del campo `clase_aduanera`.
+   **No clasifiques conceptos buscando palabras en su nombre.**
+8. Mensajes de commit en español, claros, uno por cambio lógico.
+9. **Lo pagado de un gasto se calcula SOLO con `domain/finanzas.py`** (`amortizacion_de_pago`, `total_amortizado`):
+   cada pago se convierte y redondea por separado. No escribas otra fórmula de conversión de pagos.
+10. Los servicios informan reglas incumplidas con `ErrorDeNegocio` (`services/errores.py`), no con
+    `HTTPException`. `main.py` la convierte en la respuesta HTTP.
+11. Un catálogo nuevo con las rutas estándar se agrega declarando un `DefinicionCatalogo`; no copies rutas.
+    En el frontend, su pantalla es una definición más en `pages/catalogos/definiciones.js`.
+12. Frontend: los datos se cargan con `useConsulta`, no con `useEffect` + `setState`. Los avisos y confirmaciones
+    van con `useInteraccion()`; `alert`/`confirm`/`prompt` del navegador están prohibidos (regla `no-alert`).
+13. Frontend: las reglas del compilador de React son ERROR y `npm run lint:ci` no admite advertencias.
+    Nada de `eslint-disable` para callarlas: se arregla el componente (estado derivado, `key` para reiniciar,
+    `useEffectEvent` para manejadores dentro de efectos, modales que se montan solo cuando están abiertos).
+14. Frontend: los montos se envían al backend como TEXTO (el backend los lee como `Decimal`), nunca con `parseFloat`.
+15. Si cambias una pantalla, corre las pruebas e2e (sección 6) y agrega una para el flujo nuevo.
+16. Lo que digita la usuaria se valida con `domain/validaciones.py` (backend) y `utils/validaciones.js` (pantallas).
+    Si cambias una regla, cámbiala en los DOS y agrega su caso a `tests/casos_validacion.json`.
+17. Una validación nueva sobre un dato que ya existe se aplica solo cuando el dato se escribe o CAMBIA: un registro
+    antiguo debe poder verse y editarse sin tocar ese dato (ver `_ruc_peruano_cambio` en `routers/catalogos.py`).
+18. Los errores de formato se informan con `ValorInvalido` (en `schemas.py` como tipo `Annotated`, o con
+    `rechazar_si_invalido` de `services/errores.py` en las rutas). El mensaje se escribe en español, listo para la usuaria.
+19. Toda relación padre→hijos de `models.py` lleva `passive_deletes="all"` (lo exige `tests/test_modelo_borrados.py`):
+    así, borrar un registro en uso lo rechaza la base ("está en uso") en lugar de dejar sus hijos con la referencia
+    en NULL (pasó con un proveedor borrado definitivamente: sus gastos quedaron sin proveedor).
+20. Si falla la carga de una lista, la pantalla lo avisa con `avisoDeCarga` (`context/interaccion.js`); nunca
+    mostrar una lista vacía en silencio.
+
+## 5. Estado del plan de mejora
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 0 | Red de seguridad: pytest, ruff, ESLint, verificación automática en GitHub Actions | Hecha |
+| 1 | Valores fijos en un solo lugar (`constantes.py` y `src/constants`) | Hecha |
+| 2 | Clase aduanera del concepto en un campo (`clase_aduanera`), ya no por nombre | Hecha |
+| 3 | Ordenar el backend: servicio de pagos, catálogos genéricos, `main.py` más delgado, bitácora y máquina de estados | Hecha |
+| 4 | Ordenar el frontend: componentes y hooks comunes, diálogos propios, pruebas e2e | Hecha |
+| 5 | Validación de lo que digita la usuaria (RUC, DAM, comprobantes, montos) | Hecha |
+| 6 | Limpieza: README, `.env.example`, archivos sobrantes, roles iniciales unificados | Hecha |
+| — | Registro del C.D.A. de SUNAT (ver sección 8) | Hecho (formato, normalización y aviso por DAM) |
+
+Deuda conocida y aceptada por ahora:
+
+- Restricciones `CHECK` en la base y validación estricta de `tipo_valor`, `canal_control`, `categoria`
+  y `status_llegada`: pendientes hasta revisar la base real con `scripts/verificar_valores.py`.
+- El campo RUC de la pantalla de Proveedores solo admite dígitos: un proveedor del exterior con identificación
+  alfanumérica se registra desde el modal de creación rápida (que sí acepta letras) o sin RUC.
+- `Dams.jsx`, `Vouchers.jsx`, `Reportes.jsx` y `AdminPanel.jsx` siguen siendo archivos largos (sin advertencias);
+  se pueden partir igual que Gastos y Logística cuando haya que tocarlos.
+- Las bases ya instaladas conservan los nombres de rol con que nacieron (solo cambia el texto; el sistema compara
+  el número). Se pueden renombrar desde la base si se desea uniformarlos con `DATOS_ROLES_INICIALES`.
+- Los usuarios no se eliminan, se desactivan (conservan su historial en la bitácora).
+- Funciones de consulta y reportes todavía largas (120-180 líneas): `listar_gastos` (finanzas),
+  `obtener_datos_liquidacion_contenedor` y `kpi_gastos_maestro` (operaciones), `obtener_analytics_cockpit` y
+  `exportar_sabana_liquidaciones` (reportes). Tienen poca cobertura de pruebas: antes de partirlas, agregar
+  verificaciones de su salida.
+
+## 6. Cómo verificar
+
+Backend (desde la raíz):
+
+```bash
+pip install -r requirements-dev.txt
+ruff check .
+pytest
+```
+
+Sin la variable `TEST_DATABASE_URL`, `pytest` corre las pruebas unitarias y omite las de PostgreSQL.
+Con ella corre también la batería de seguridad. **Esa base debe ser desechable y su nombre debe contener
+"test": la batería borra todo su contenido.** Para depurar, `CONSERVAR_BASE_PRUEBAS=1` deja los datos que generó.
+
+Frontend (desde `frontend/`):
+
+```bash
+npm ci
+npm run lint:ci
+npm test
+npm run build
+```
+
+Pruebas en navegador (desde `frontend/`, con una base PostgreSQL desechable cuyo nombre contenga "test"):
+
+```bash
+E2E_DATABASE_URL=postgresql://usuario:clave@localhost:5432/erp_e2e_test npm run e2e
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) corre todo lo anterior en cada subida (trabajos backend, frontend y e2e).
+
+## 7. Decisiones de negocio vigentes
+
+- El tipo de valor de un contenedor es solo **DEFINITIVO** o **GARANTIZADO**. "PROVISIONAL" ya no existe:
+  la migración `d5a92e7c1b38` convierte los registros antiguos a GARANTIZADO.
+- Ajuste de céntimos ("ZD"): si tras un pago quedan USD/S/ 0.05 o menos por diferencias de cambio, el sistema
+  crea un pago de ajuste y cierra el gasto. Si se anula el pago que lo originó, el ajuste también se anula.
+
+- Los almacenes guardan su `ubicacion` (migración `e7b41c9a2f60`); antes la pantalla la pedía y se perdía.
+- "+ Registrar Gasto" desde una DAM abre Gastos con esa DAM y su contenedor ya elegidos.
+- Agencias de aduana (migración `b6d4e8f2a1c7`): una agencia es un grupo/marca que puede operar con varias
+  empresas, cada una con su RUC. El RUC se registra UNA vez, en Proveedores, y la agencia solo lo agrupa;
+  un RUC pertenece a un solo grupo. El expediente elige la agencia (grupo); el RUC exacto que cobró queda en
+  cada factura (gasto). Al registrar un gasto, los RUC de la agencia del expediente aparecen primero.
+- Cuentas de usuario: el nombre de usuario no se cambia (es su identidad en la bitácora); las cuentas se
+  desactivan, no se borran. Las reglas de usuario, correo y contraseña están en `domain/validaciones.py`.
+- Formatos (fase 5):
+  - RUC: 11 dígitos, empieza con 10, 15, 16, 17 o 20 y su dígito verificador (módulo 11 de SUNAT) debe cuadrar.
+    Obligatorio en importadores y agentes; opcional en proveedores peruanos; libre en proveedores del exterior.
+  - N° de DAM: se guarda como `118-2026-10-000123` (aduana-año-régimen-número). Se acepta digitarlo con año de
+    2 dígitos (`118-26-10-123`, como en el C.D.A.), sin ceros y con espacios, barras o puntos. Dos formas de
+    escribir la misma DAM son la misma DAM (el candado de repetidos las reconoce).
+  - N° de documento del gasto: concepto del Estado (tributo, percepción, OMC) -> C.D.A. (`118-26-10-535304-25-4-01`,
+    ver sección 8); si no, proveedor nacional -> `SERIE-NÚMERO` con 8 dígitos (`F001-00000123`);
+    del exterior o el Estado -> se guarda tal como se digita.
+  - Tipo de comprobante de número libre (migración `c4a7d9e1f3b8`): `CatalogoDocumentoPago.exige_formato_comprobante`
+    (por defecto sí). Si es falso (ej. `DOCUMENTO DE COBRANZA`, de las navieras: `LIMA261100260`), el número se guarda
+    tal como se digita aunque el proveedor sea nacional. Un concepto del Estado sigue exigiendo C.D.A.
+  - Fecha del gasto: se guarda `fecha_emision` (la impresa en el documento); `fecha_vencimiento` ya no existe
+    (nadie la usaba). La antigüedad de la deuda (`TramoAntiguedad`: hasta 7 días, 8 a 30, más de 30) se cuenta desde
+    la emisión o, si falta, desde el registro (`domain/finanzas.py`: `dias_de_antiguedad`, `tramo_de_antiguedad`);
+    alimenta el filtro `antiguedad` de Gastos/Pagos, el semáforo de Reportes y la sábana de liquidaciones.
+  - Montos: número con punto decimal, máximo 2 decimales; FOB y flete pueden ser 0.
+  - Expediente: la fecha de arribo no puede ser anterior a la de embarque.
+
+## 8. C.D.A. (Código de Documento Aduanero de SUNAT)
+
+Confirmado por la usuaria:
+- Etapas de la DAM: **proforma** = TRIBUTOS (ad valorem, IGV, IPM... todos en **un** C.D.A.) + PERCEPCIÓN de los
+  tributos (su propio C.D.A.); **OMC** = OMC + PERCEPCIÓN OMC (cada una con su C.D.A.; la percepción OMC no
+  siempre existe). Las facturas de proveedores no tienen C.D.A.
+- Tesorería paga con el contenedor como referencia y el C.D.A. para saber exactamente qué documento paga.
+
+Cómo está en el sistema:
+- Un gasto cuyo concepto tiene clase aduanera TRIBUTO, PERCEPCION u OMC lleva en `numero_documento` su C.D.A.
+  (`_numero_documento_del_gasto` en `routers/finanzas.py`). Se guarda como lo imprime SUNAT:
+  `118-26-10-535304-25-4-01` (DAM con año de 2 dígitos y número de 6, más el sufijo); se acepta digitar el año
+  con 4 dígitos o con espacios. Es opcional (puede registrarse el gasto antes de tener el C.D.A.).
+- El candado anti-duplicados (proveedor + tipo de documento + número) impide registrar dos veces el mismo C.D.A.
+- Las pantallas avisan (sin bloquear) si el C.D.A. no empieza con la DAM del gasto: la relación C.D.A. = DAM +
+  sufijo se dedujo de los ejemplos vistos. Si aparece un C.D.A. real que no cumpla, revisar `normalizar_cda`.
+- "PERCEPCION OMC" es de clase OMC (migración `a9e3b7c2d5f1`): la etapa OMC se da por pagada cuando están pagados
+  todos sus gastos (la OMC sola, o la OMC y su percepción) y nunca afecta a la proforma.
+- El proveedor SUNAT es de categoría `ESTADO_O_TRIBUTO` (se puede crear desde el modal rápido). El tipo de
+  documento "C.D.A." del catálogo de comprobantes es informativo: la regla la decide la clase del concepto.
+- Pagos muestra el documento (C.D.A.) en la bandeja, en el panel y en la confirmación previa al pago.
+- El sistema guarda la DAM con año de 4 dígitos (`118-2026-10-535304`); `dam_del_cda` convierte un C.D.A. a esa forma.

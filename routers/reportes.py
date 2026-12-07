@@ -1,14 +1,24 @@
-from typing import Optional, List
-from datetime import date, timedelta
+from typing import Optional
+from datetime import date
 from decimal import Decimal
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func
 
 import models
+from domain.finanzas import amortizacion_de_pago, dias_de_antiguedad, total_amortizado, tramo_de_antiguedad
 from dependencies import get_db, get_current_user
 from services.excel_exporter import generar_excel_sabana_global
+from constantes import (
+    EstadoDocumentario,
+    EstadoLevante,
+    EstadoPago,
+    EstadoRegistro,
+    Moneda,
+    StatusLlegada,
+    TipoGasto,
+    TramoAntiguedad,
+)
 
 router = APIRouter(prefix="/reportes", tags=["Reportes"])
 
@@ -24,7 +34,7 @@ def obtener_analytics_cockpit(
     """
     Retorna los datos agregados para el Cockpit Ejecutivo de Analítica:
     1. Pipeline del Embudo Logístico (En Tránsito -> En Puerto -> En Almacén -> Con Levante).
-    2. Semáforo de Tesorería (Vencidos vs Por Vencer 7D vs Al Día en USD y PEN).
+    2. Semáforo de Tesorería: deuda pendiente por antigüedad desde la emisión (hasta 7, 8 a 30, más de 30 días) en USD y PEN.
     3. Distribución de Gastos por Etapa Operativa (Fijos vs Post vs Extraordinarios).
     """
     try:
@@ -38,7 +48,7 @@ def obtener_analytics_cockpit(
     hoy = date.today()
 
     # --- 1. PIPELINE DEL EMBUDO LOGÍSTICO ---
-    m_filtros = [models.MaestroImportacion.estado_registro == "ACTIVO"]
+    m_filtros = [models.MaestroImportacion.estado_registro == EstadoRegistro.ACTIVO]
     if id_importador:
         m_filtros.append(models.MaestroImportacion.id_importador == id_importador)
     if fecha_inicio:
@@ -57,20 +67,20 @@ def obtener_analytics_cockpit(
 
     for m in maestros:
         # Control Documentario: Evaluar si ya cuenta con levante legal
-        if m.estado_documentario in ["CON LEVANTE (PEND. INGRESO)", "ATE. TOTAL", "EN ALMACÉN (PEND. OMC)"] or m.estado_levante == "CON LEVANTE":
+        if m.estado_documentario in [EstadoDocumentario.CON_LEVANTE_PENDIENTE_INGRESO, EstadoDocumentario.ATENCION_TOTAL, EstadoDocumentario.EN_ALMACEN_PENDIENTE_OMC] or m.estado_levante == EstadoLevante.CON_LEVANTE:
             con_levante += 1
             
         # Control Físico: Cronómetro logístico
-        status = m.status_llegada or "EN TRÁNSITO"
-        if status == "EN TRÁNSITO":
+        status = m.status_llegada or StatusLlegada.EN_TRANSITO
+        if status == StatusLlegada.EN_TRANSITO:
             en_transito += 1
-        elif status == "EN PUERTO":
+        elif status == StatusLlegada.EN_PUERTO:
             en_puerto += 1
-        elif status == "EN ALMACÉN TEMPORAL":
+        elif status == StatusLlegada.EN_ALMACEN_TEMPORAL:
             en_almacen_temporal += 1
-        elif status == "PENDIENTE DESCARGA":
+        elif status == StatusLlegada.PENDIENTE_DESCARGA:
             pendiente_descarga += 1
-        elif status == "EN ALMACÉN":
+        elif status == StatusLlegada.EN_ALMACEN:
             en_almacen += 1
         else:
             en_transito += 1
@@ -95,7 +105,7 @@ def obtener_analytics_cockpit(
             joinedload(models.RegistroGasto.pagos),
             joinedload(models.RegistroGasto.concepto_rel)
         )
-        .filter(models.RegistroGasto.estado_registro == "ACTIVO")
+        .filter(models.RegistroGasto.estado_registro == EstadoRegistro.ACTIVO)
     )
     if id_importador:
         g_query = g_query.filter(models.MaestroImportacion.id_importador == id_importador)
@@ -107,64 +117,44 @@ def obtener_analytics_cockpit(
     gastos = g_query.all()
 
     # Acumuladores del Semáforo de Deuda
-    semaforo_usd = {"vencidos": Decimal("0.00"), "por_vencer_7d": Decimal("0.00"), "al_dia": Decimal("0.00"), "total_deuda": Decimal("0.00")}
-    semaforo_pen = {"vencidos": Decimal("0.00"), "por_vencer_7d": Decimal("0.00"), "al_dia": Decimal("0.00"), "total_deuda": Decimal("0.00")}
+    # Antigüedad de la deuda pendiente (desde la emisión del documento): una clave por TramoAntiguedad
+    semaforo_usd = {**{tramo.value: Decimal("0.00") for tramo in TramoAntiguedad}, "total_deuda": Decimal("0.00")}
+    semaforo_pen = {**{tramo.value: Decimal("0.00") for tramo in TramoAntiguedad}, "total_deuda": Decimal("0.00")}
 
     # Acumuladores de Universos de Gasto
     etapas = {
-        "FIJO_DESPACHO": {"usd": Decimal("0.00"), "pen": Decimal("0.00")},
-        "POST_LEVANTE": {"usd": Decimal("0.00"), "pen": Decimal("0.00")},
-        "EXTRAORDINARIO": {"usd": Decimal("0.00"), "pen": Decimal("0.00")}
+        TipoGasto.FIJO_DESPACHO: {"usd": Decimal("0.00"), "pen": Decimal("0.00")},
+        TipoGasto.POST_LEVANTE: {"usd": Decimal("0.00"), "pen": Decimal("0.00")},
+        TipoGasto.EXTRAORDINARIO: {"usd": Decimal("0.00"), "pen": Decimal("0.00")}
     }
-
-    limite_7d = hoy + timedelta(days=7)
 
     for g in gastos:
         monto_orig = Decimal(str(g.monto_original)) if g.monto_original else Decimal("0.00")
-        moneda_g = g.moneda or "USD"
-        etapa = g.concepto_rel.tipo_gasto if (g.concepto_rel and g.concepto_rel.tipo_gasto) else "FIJO_DESPACHO"
+        moneda_g = g.moneda or Moneda.USD
+        etapa = g.concepto_rel.tipo_gasto if (g.concepto_rel and g.concepto_rel.tipo_gasto) else TipoGasto.FIJO_DESPACHO
         if etapa not in etapas:
             etapas[etapa] = {"usd": Decimal("0.00"), "pen": Decimal("0.00")}
 
         # Acumular a la etapa
-        if moneda_g == "USD":
+        if moneda_g == Moneda.USD:
             etapas[etapa]["usd"] += monto_orig
         else:
             etapas[etapa]["pen"] += monto_orig
 
         # Calcular saldo pendiente real
-        total_pagado = Decimal("0.00")
-        for p in g.pagos:
-            if p.estado_registro == "ACTIVO" and p.importe:
-                imp = Decimal(str(p.importe))
-                tc_p = Decimal(str(p.tipo_cambio_aplicado or p.tipo_cambio or "1.00"))
-                if tc_p <= Decimal("0.00"):
-                    tc_p = Decimal("1.00")
-                if moneda_g == p.moneda:
-                    total_pagado += imp
-                elif moneda_g == "USD" and p.moneda == "PEN":
-                    total_pagado += imp / tc_p
-                elif moneda_g == "PEN" and p.moneda == "USD":
-                    total_pagado += imp * tc_p
-                else:
-                    total_pagado += imp
+        total_pagado = total_amortizado(
+            [p for p in g.pagos if p.estado_registro == EstadoRegistro.ACTIVO and p.importe], moneda_g
+        )
 
         saldo = max(Decimal("0.00"), monto_orig - total_pagado)
 
         # Si hay saldo pendiente, clasificar en el semáforo de tesorería
-        if saldo > Decimal("0.00") and g.estado_pago != "PAGADO":
-            sem_target = semaforo_usd if moneda_g == "USD" else semaforo_pen
+        if saldo > Decimal("0.00") and g.estado_pago != EstadoPago.PAGADO:
+            sem_target = semaforo_usd if moneda_g == Moneda.USD else semaforo_pen
             sem_target["total_deuda"] += saldo
 
-            if g.fecha_vencimiento:
-                if g.fecha_vencimiento < hoy:
-                    sem_target["vencidos"] += saldo
-                elif g.fecha_vencimiento <= limite_7d:
-                    sem_target["por_vencer_7d"] += saldo
-                else:
-                    sem_target["al_dia"] += saldo
-            else:
-                sem_target["al_dia"] += saldo
+            tramo = tramo_de_antiguedad(dias_de_antiguedad(g.fecha_emision, g.created_at, hoy))
+            sem_target[tramo.value] += saldo
 
     # Calcular equivalentes en USD para las etapas
     distribucion_etapas = {}
@@ -220,7 +210,7 @@ def exportar_sabana_liquidaciones(
             joinedload(models.RegistroGasto.tipo_doc_rel),
             joinedload(models.RegistroGasto.pagos).joinedload(models.RegistroPago.voucher_rel).joinedload(models.VoucherBancario.banco_rel)
         )
-        .filter(models.RegistroGasto.estado_registro == "ACTIVO")
+        .filter(models.RegistroGasto.estado_registro == EstadoRegistro.ACTIVO)
     )
 
     if id_importador:
@@ -233,7 +223,7 @@ def exportar_sabana_liquidaciones(
     gastos = query.order_by(
         models.MaestroImportacion.numero_factura.asc(),
         models.DetalleDam.numero_de_dam.asc(),
-        models.RegistroGasto.fecha_vencimiento.asc(),
+        models.RegistroGasto.fecha_emision.asc(),
         models.RegistroGasto.id_gasto.asc()
     ).all()
 
@@ -246,27 +236,16 @@ def exportar_sabana_liquidaciones(
         almacen = maestro.almacen_rel if maestro else None
 
         monto_orig = Decimal(str(g.monto_original)) if g.monto_original else Decimal("0.00")
-        moneda_g = g.moneda or "USD"
+        moneda_g = g.moneda or Moneda.USD
 
         # Pagos
         total_pagado = Decimal("0.00")
         vouchers_list = []
         if g.pagos:
             for p in g.pagos:
-                if p.estado_registro == "ACTIVO" and p.importe:
+                if p.estado_registro == EstadoRegistro.ACTIVO and p.importe:
                     imp_p = Decimal(str(p.importe))
-                    tc_p = Decimal(str(p.tipo_cambio_aplicado or p.tipo_cambio or "1.00"))
-                    if tc_p <= Decimal("0.00"):
-                        tc_p = Decimal("1.00")
-
-                    if moneda_g == p.moneda:
-                        total_pagado += imp_p
-                    elif moneda_g == "USD" and p.moneda == "PEN":
-                        total_pagado += imp_p / tc_p
-                    elif moneda_g == "PEN" and p.moneda == "USD":
-                        total_pagado += imp_p * tc_p
-                    else:
-                        total_pagado += imp_p
+                    total_pagado += amortizacion_de_pago(p, moneda_g)
 
                     v_rel = p.voucher_rel
                     banco_nom = v_rel.banco_rel.nombre if (v_rel and v_rel.banco_rel) else "Banco"
@@ -274,7 +253,7 @@ def exportar_sabana_liquidaciones(
                     vouchers_list.append(f"{banco_nom}: OP-{op_num} ({p.moneda} {float(imp_p):,.2f})")
 
         saldo = max(Decimal("0.00"), monto_orig - total_pagado)
-        equiv_usd = monto_orig if moneda_g == "USD" else (monto_orig / tc_ref)
+        equiv_usd = monto_orig if moneda_g == Moneda.USD else (monto_orig / tc_ref)
 
         filas.append({
             "numero_factura": maestro.numero_factura if maestro else "-",
@@ -288,19 +267,19 @@ def exportar_sabana_liquidaciones(
             "estado_levante": maestro.estado_levante if maestro else "-",
             "fecha_arribo": maestro.fecha_arribo if maestro else None,
             "numero_de_dam": dam.numero_de_dam if dam else "-",
-            "tipo_gasto": g.concepto_rel.tipo_gasto if (g.concepto_rel and g.concepto_rel.tipo_gasto) else "FIJO_DESPACHO",
+            "tipo_gasto": g.concepto_rel.tipo_gasto if (g.concepto_rel and g.concepto_rel.tipo_gasto) else TipoGasto.FIJO_DESPACHO,
             "proveedor_nombre": g.proveedor_rel.nombre if g.proveedor_rel else "-",
             "proveedor_ruc": g.proveedor_rel.ruc if (g.proveedor_rel and g.proveedor_rel.ruc) else "-",
             "tipo_doc_nombre": g.tipo_doc_rel.nombre_documento if g.tipo_doc_rel else "-",
             "numero_documento": g.numero_documento or "-",
             "concepto_nombre": g.concepto_rel.nombre if g.concepto_rel else "-",
             "observaciones": g.observaciones or "-",
-            "fecha_vencimiento": g.fecha_vencimiento if g.fecha_vencimiento else None,
+            "fecha_emision": g.fecha_emision if g.fecha_emision else None,
             "moneda": moneda_g,
             "monto_original": float(monto_orig),
             "total_pagado": float(total_pagado),
             "saldo_pendiente": float(saldo),
-            "estado_pago": g.estado_pago or "PENDIENTE",
+            "estado_pago": g.estado_pago or EstadoPago.PENDIENTE,
             "tipo_cambio_ref": float(tc_ref),
             "equivalente_usd": round(float(equiv_usd), 2),
             "vouchers_str": "; ".join(vouchers_list) if vouchers_list else "-"

@@ -1,42 +1,62 @@
-from typing import List, Optional, Dict, Any, Generic, TypeVar, Literal, Annotated
-from pydantic import BaseModel, ConfigDict, Field, AfterValidator
+from typing import List, Optional, Dict, Any, Generic, TypeVar, Annotated
+from pydantic import BaseModel, ConfigDict, Field, AfterValidator, model_validator
 
 from datetime import date, datetime
 from decimal import Decimal
-from enum import Enum
+from domain.validaciones import (
+    ValorInvalido, limpiar_texto, normalizar_correo, normalizar_numero_dam, normalizar_ruc, normalizar_ruc_opcional,
+    normalizar_usuario, validar_clave,
+)
+from constantes import (
+    CategoriaProveedor,
+    ClaseAduanera,
+    EstadoDam,
+    EstadoDocumentario,
+    EstadoLevante,
+    EstadoPago,
+    EstadoRegistro,
+    Moneda,
+    Rol,
+    StatusLlegada,
+    TipoGasto,
+    TipoValor,
+)
 
-# Tipos financieros validados (blindaje contra montos negativos/cero y divisas inválidas)
-Moneda = Literal["USD", "PEN"]
+# Tipos financieros validados (blindaje contra montos negativos/cero y divisas inválidas).
+# Las monedas admitidas se definen una sola vez en constantes.Moneda.
 MontoPositivo = Annotated[Decimal, Field(gt=0, max_digits=15, decimal_places=2)]
+MontoNoNegativo = Annotated[Decimal, Field(ge=0, max_digits=15, decimal_places=2)]
 
-# --- Tipos de seguridad para cuentas de usuario ---
-import re as _re
+# --- Tipos para lo que digita la usuaria (reglas en domain/validaciones.py) ---
+# Solo se aplican a lo que se ESCRIBE: las respuestas aceptan registros antiguos tal como están.
 
-def _validar_password(v: str) -> str:
-    """Política mínima: 10+ caracteres, con mayúscula, minúscula y número. Máx. 72 bytes (límite de bcrypt)."""
-    if len(v) < 10:
-        raise ValueError("La contraseña debe tener al menos 10 caracteres.")
-    if len(v.encode("utf-8")) > 72:
-        raise ValueError("La contraseña no puede superar 72 bytes.")
-    if not (_re.search(r"[a-z]", v) and _re.search(r"[A-Z]", v) and _re.search(r"\d", v)):
-        raise ValueError("La contraseña debe incluir mayúsculas, minúsculas y números.")
-    return v
 
-def _validar_email(v: str) -> str:
-    v = v.strip().lower()
-    if not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", v):
-        raise ValueError("Correo electrónico inválido.")
-    return v
+def _texto_obligatorio(valor: str) -> str:
+    limpio = limpiar_texto(valor)
+    if not limpio:
+        raise ValorInvalido("no puede quedar vacío.")
+    return limpio
 
-def _validar_username(v: str) -> str:
-    v = v.strip()
-    if not _re.fullmatch(r"[A-Za-z0-9._-]{3,50}", v):
-        raise ValueError("El usuario debe tener 3 a 50 caracteres: letras, números, punto, guion o guion bajo.")
-    return v
 
-PasswordSegura = Annotated[str, AfterValidator(_validar_password)]
-Email = Annotated[str, AfterValidator(_validar_email)]
-Username = Annotated[str, AfterValidator(_validar_username)]
+TextoObligatorio = Annotated[str, AfterValidator(_texto_obligatorio)]
+TextoOpcional = Annotated[Optional[str], AfterValidator(limpiar_texto)]
+
+
+def texto_opcional(largo_maximo: int):
+    """Texto opcional de hasta `largo_maximo` caracteres; vacío o solo espacios -> None."""
+    return Optional[Annotated[str, Field(max_length=largo_maximo), AfterValidator(limpiar_texto)]]
+Ruc = Annotated[str, AfterValidator(normalizar_ruc)]
+NumeroDam = Annotated[str, Field(max_length=100), AfterValidator(normalizar_numero_dam)]
+
+
+def _fechas_en_orden(embarque: Optional[date], arribo: Optional[date]) -> None:
+    if embarque and arribo and arribo < embarque:
+        raise ValorInvalido("La fecha de arribo no puede ser anterior a la fecha de embarque.")
+
+# --- Tipos para cuentas de usuario (reglas en domain/validaciones.py) ---
+PasswordSegura = Annotated[str, AfterValidator(validar_clave)]
+Email = Annotated[str, AfterValidator(normalizar_correo)]
+Username = Annotated[str, AfterValidator(normalizar_usuario)]
 
 # --- MODELO GENÉRICO DE PAGINACIÓN ---
 T = TypeVar('T')
@@ -51,107 +71,129 @@ class PaginatedResponse(BaseModel, Generic[T]):
 # --- 1. ESQUEMAS PARA CATÁLOGOS ---
 
 class CatBancoCreate(BaseModel):
-    nombre: str
+    nombre: Annotated[TextoObligatorio, Field(max_length=100)]
 
 class CatBanco(BaseModel):
     id_banco: int
     nombre: str
-    estado_registro: str = "ACTIVO"
+    estado_registro: str = EstadoRegistro.ACTIVO
     model_config = ConfigDict(from_attributes=True)
 
 class CatBancoUpdate(BaseModel):
-    nombre: Optional[str] = None
+    nombre: Optional[Annotated[TextoObligatorio, Field(max_length=100)]] = None
 
+# Agencia de aduanas = GRUPO. Sus RUC son proveedores (ver routers/catalogos.py: /agentes/{id}/rucs)
 class CatAgenteCreate(BaseModel):
-    nombre: str
-    ruc: str
+    nombre: Annotated[TextoObligatorio, Field(max_length=100)]
 
 class CatAgente(BaseModel):
     id_agente: int
     nombre: str
-    ruc: Optional[str] = None
-    estado_registro: str = "ACTIVO"
+    estado_registro: str = EstadoRegistro.ACTIVO
+    cantidad_rucs: int = 0
     model_config = ConfigDict(from_attributes=True)
 
 class CatAgenteUpdate(BaseModel):
-    nombre: Optional[str] = None
-    ruc: Optional[str] = None
+    nombre: Optional[Annotated[TextoObligatorio, Field(max_length=100)]] = None
 
 class CatProveedorCreate(BaseModel):
-    nombre: str
+    nombre: Annotated[TextoObligatorio, Field(max_length=200)]
     ruc: Optional[str] = None
-    categoria: str = "NACIONAL"
+    categoria: str = CategoriaProveedor.NACIONAL
+
+    @model_validator(mode="after")
+    def _validar_ruc(self):
+        # Proveedores peruanos (nacionales y el Estado): RUC opcional, pero si se indica debe ser válido.
+        # Del exterior: identificación tributaria libre (sin espacios sobrantes).
+        if self.categoria == CategoriaProveedor.INTERNACIONAL:
+            self.ruc = limpiar_texto(self.ruc)
+        else:
+            self.ruc = normalizar_ruc_opcional(self.ruc)
+        return self
 
 class CatProveedor(BaseModel):
     id_proveedor: int
     nombre: str
     ruc: Optional[str] = None
-    categoria: str = "NACIONAL"
-    estado_registro: str = "ACTIVO"
+    categoria: str = CategoriaProveedor.NACIONAL
+    estado_registro: str = EstadoRegistro.ACTIVO
+    id_agente: Optional[int] = None   # agencia de aduanas (grupo) a la que pertenece este RUC
     model_config = ConfigDict(from_attributes=True)
 
 class CatProveedorUpdate(BaseModel):
-    nombre: Optional[str] = None
-    ruc: Optional[str] = None
+    nombre: Optional[Annotated[TextoObligatorio, Field(max_length=200)]] = None
+    ruc: Optional[str] = None   # se valida en routers/catalogos.py solo si cambia (puede haber RUC antiguos)
     categoria: Optional[str] = None
 
 class CatAlmacenCreate(BaseModel):
-    nombre: str
+    nombre: Annotated[TextoObligatorio, Field(max_length=100)]
+    ubicacion: texto_opcional(255) = None
 
 class CatAlmacen(BaseModel):
     id_almacen: int
     nombre: str
-    estado_registro: str = "ACTIVO"
+    ubicacion: Optional[str] = None
+    estado_registro: str = EstadoRegistro.ACTIVO
     model_config = ConfigDict(from_attributes=True)
 
 class CatAlmacenUpdate(BaseModel):
-    nombre: Optional[str] = None
+    nombre: Optional[Annotated[TextoObligatorio, Field(max_length=100)]] = None
+    ubicacion: texto_opcional(255) = None
 
 class CatImportadorCreate(BaseModel):
-    nombre: str
-    ruc: str
+    nombre: Annotated[TextoObligatorio, Field(max_length=150)]
+    ruc: Ruc
 
 class CatImportador(BaseModel):
     id_importador: int
     nombre: str
     ruc: Optional[str] = None
-    estado_registro: str = "ACTIVO"
+    estado_registro: str = EstadoRegistro.ACTIVO
     model_config = ConfigDict(from_attributes=True)
 
 class CatImportadorUpdate(BaseModel):
-    nombre: Optional[str] = None
-    ruc: Optional[str] = None
+    nombre: Optional[Annotated[TextoObligatorio, Field(max_length=150)]] = None
+    ruc: Optional[str] = None   # se valida en routers/catalogos.py solo si cambia (puede haber RUC antiguos)
 
 
 
 class CatConceptoPagoCreate(BaseModel):
+    nombre: Annotated[TextoObligatorio, Field(max_length=100)]
+    descripcion: TextoOpcional = None
+    tipo_gasto: Optional[str] = TipoGasto.FIJO_DESPACHO
+    # Papel en el despacho aduanero. Si no se envía, el servidor propone uno según el nombre.
+    clase_aduanera: Optional[ClaseAduanera] = None
+
+class CatConceptoPago(BaseModel):
+    id_concepto: int
     nombre: str
     descripcion: Optional[str] = None
-    tipo_gasto: Optional[str] = "FIJO_DESPACHO"
-
-class CatConceptoPago(CatConceptoPagoCreate):
-    id_concepto: int
     estado_registro: str
-    tipo_gasto: str = "FIJO_DESPACHO"
+    tipo_gasto: str = TipoGasto.FIJO_DESPACHO
+    clase_aduanera: str = ClaseAduanera.NINGUNA
     model_config = ConfigDict(from_attributes=True)
 
 class CatConceptoPagoUpdate(BaseModel):
-    nombre: Optional[str] = None
-    descripcion: Optional[str] = None
+    nombre: Optional[Annotated[TextoObligatorio, Field(max_length=100)]] = None
+    descripcion: TextoOpcional = None
     tipo_gasto: Optional[str] = None
+    clase_aduanera: Optional[ClaseAduanera] = None
 
 # --- NUEVOS CATÁLOGOS: DOCUMENTOS Y TIPO DE CAMBIO ---
 
 class CatalogoDocumentoPagoBase(BaseModel):
     nombre_documento: str
     multiplicador_financiero: int
+    # True: el número del documento debe ser SERIE-NÚMERO (facturas, boletas). False: número libre (cobranza, recibos)
+    exige_formato_comprobante: bool = True
 
 class CatalogoDocumentoPagoCreate(CatalogoDocumentoPagoBase):
-    pass
+    nombre_documento: Annotated[TextoObligatorio, Field(max_length=50)]
 
 class CatalogoDocumentoPagoUpdate(BaseModel):
-    nombre_documento: Optional[str] = None
+    nombre_documento: Optional[Annotated[TextoObligatorio, Field(max_length=50)]] = None
     multiplicador_financiero: Optional[int] = None
+    exige_formato_comprobante: Optional[bool] = None
 
 class CatalogoDocumentoPago(CatalogoDocumentoPagoBase):
     id_tipo_doc: int
@@ -185,13 +227,14 @@ class VoucherBancarioBase(BaseModel):
     fecha_transferencia: date
 
 class VoucherBancarioCreate(VoucherBancarioBase):
+    numero_operacion: Annotated[TextoObligatorio, Field(max_length=100)]
     monto_total: MontoPositivo
     moneda: Moneda
 
 class VoucherBancarioUpdate(BaseModel):
     banco_id: int | None = None
     id_importador: int | None = None
-    numero_operacion: str | None = None
+    numero_operacion: Optional[Annotated[TextoObligatorio, Field(max_length=100)]] = None
     monto_total: Decimal | None = Field(default=None, gt=0, max_digits=15, decimal_places=2)
     saldo_disponible: Decimal | None = None
     moneda: Moneda | None = None
@@ -216,9 +259,9 @@ class MaestroImportacionBase(BaseModel):
     documento_transporte: Optional[str] = None
     fecha_embarque: Optional[date] = None
     fecha_arribo: Optional[date] = None
-    status_llegada: Optional[str] = "EN TRÁNSITO"
-    estado_levante: Optional[str] = "SIN LEVANTE"
-    estado_documentario: Optional[str] = "SIN NUMERAR"
+    status_llegada: Optional[str] = StatusLlegada.EN_TRANSITO
+    estado_levante: Optional[str] = EstadoLevante.SIN_LEVANTE
+    estado_documentario: Optional[str] = EstadoDocumentario.SIN_NUMERAR
     fecha_levante_maestro: Optional[date] = None
     fecha_recepcion_almacen: Optional[date] = None
     id_almacen: Optional[int] = None
@@ -226,11 +269,21 @@ class MaestroImportacionBase(BaseModel):
     flete_usd: Optional[Decimal] = None
     cfr_usd: Optional[Decimal] = None
     venta_sucesiva: Optional[str] = None
-    tipo_valor: Optional[str] = "DEFINITIVO"
+    tipo_valor: Optional[str] = TipoValor.DEFINITIVO
     version: int = 1
 
 class MaestroImportacionCreate(MaestroImportacionBase):
-    pass
+    numero_factura: Annotated[TextoObligatorio, Field(max_length=100)]
+    n_cont_fisico: texto_opcional(100) = None
+    documento_transporte: texto_opcional(100) = None
+    fob_usd: Optional[MontoNoNegativo] = None
+    flete_usd: Optional[MontoNoNegativo] = None
+    cfr_usd: Optional[MontoNoNegativo] = None
+
+    @model_validator(mode="after")
+    def _validar_fechas(self):
+        _fechas_en_orden(self.fecha_embarque, self.fecha_arribo)
+        return self
 
 class MaestroImportacion(MaestroImportacionBase):
     id_maestro: int
@@ -239,12 +292,12 @@ class MaestroImportacion(MaestroImportacionBase):
     model_config = ConfigDict(from_attributes=True)
 
 class MaestroImportacionUpdate(BaseModel):
-    numero_factura: str | None = None
-    n_cont_fisico: str | None = None
+    numero_factura: Optional[Annotated[TextoObligatorio, Field(max_length=100)]] = None
+    n_cont_fisico: texto_opcional(100) = None
     id_agente: int | None = None
     id_importador: int | None = None
     id_proveedor: int | None = None
-    documento_transporte: str | None = None
+    documento_transporte: texto_opcional(100) = None
     fecha_embarque: date | None = None
     fecha_arribo: date | None = None
     status_llegada: str | None = None
@@ -253,9 +306,9 @@ class MaestroImportacionUpdate(BaseModel):
     fecha_levante_maestro: date | None = None
     fecha_recepcion_almacen: date | None = None
     id_almacen: int | None = None
-    fob_usd: Decimal | None = None
-    flete_usd: Decimal | None = None
-    cfr_usd: Decimal | None = None
+    fob_usd: Optional[MontoNoNegativo] = None
+    flete_usd: Optional[MontoNoNegativo] = None
+    cfr_usd: Optional[MontoNoNegativo] = None
     venta_sucesiva: str | None = None
     tipo_valor: str | None = None
     version: int | None = None
@@ -265,6 +318,7 @@ class MaestroLookup(BaseModel):
     numero_factura: str
     n_cont_fisico: Optional[str] = None
     tipo_valor: str
+    id_agente: Optional[int] = None   # para mostrar primero los RUC de su agencia al registrar un gasto
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -277,7 +331,7 @@ class DetalleDamBase(BaseModel):
     canal_control: Optional[str] = None
     monto_valor_provisional_usd: Optional[Decimal] = None
     aforo_realizado: bool = False  # <--- NUEVO
-    estado_dam: Optional[str] = "NUMERADA / EN EVALUACIÓN"
+    estado_dam: Optional[str] = EstadoDam.NUMERADA
     fecha_levante: Optional[date] = None
 
 class DamLookup(BaseModel):
@@ -287,7 +341,9 @@ class DamLookup(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 class DetalleDamCreate(DetalleDamBase):
-    pass
+    numero_de_dam: NumeroDam
+    serie: texto_opcional(50) = None
+    monto_valor_provisional_usd: Optional[MontoPositivo] = None
 
 class DetalleDam(DetalleDamBase):
     id_dam: int
@@ -296,10 +352,10 @@ class DetalleDam(DetalleDamBase):
 
 class DetalleDamUpdate(BaseModel):
     id_maestro: int | None = None
-    numero_de_dam: str | None = None
-    serie: str | None = None
+    numero_de_dam: str | None = None   # se valida en routers/operaciones.py solo si cambia (puede haber DAM antiguas)
+    serie: texto_opcional(50) = None
     canal_control: str | None = None
-    monto_valor_provisional_usd: Decimal | None = None
+    monto_valor_provisional_usd: Optional[MontoPositivo] = None
     aforo_realizado: bool | None = None  # <--- NUEVO OPCIONAL
     estado_dam: str | None = None
     fecha_levante: date | None = None
@@ -312,11 +368,11 @@ class RegistroGastoCreate(BaseModel):
     id_concepto: int
     id_proveedor: int
     id_tipo_doc: int
-    numero_documento: Optional[str] = None
-    fecha_vencimiento: Optional[date] = None
+    numero_documento: texto_opcional(50) = None   # formato según el proveedor (routers/finanzas.py)
+    fecha_emision: Optional[date] = None   # fecha de emisión del documento
     monto_original: MontoPositivo
-    moneda: Moneda = "USD"
-    observaciones: Optional[str] = None
+    moneda: Moneda = Moneda.USD
+    observaciones: TextoOpcional = None
 
 class PagoDetalleSimple(BaseModel):
     id_pago: int
@@ -332,9 +388,15 @@ class PagoDetalleSimple(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 class RegistroGasto(RegistroGastoCreate):
-    # La respuesta debe poder serializar registros históricos aunque no cumplan las validaciones nuevas
+    # La respuesta debe poder serializar registros históricos aunque no cumplan las validaciones nuevas,
+    # incluso si perdieron una referencia (p. ej. un proveedor borrado antes de que existiera la protección):
+    # un solo gasto así no debe dejar sin lista a toda la pantalla.
+    id_dam: Optional[int] = None
+    id_concepto: Optional[int] = None
+    id_proveedor: Optional[int] = None
+    id_tipo_doc: Optional[int] = None
     monto_original: Decimal
-    moneda: str = "USD"
+    moneda: str = Moneda.USD
     id_gasto: int
     estado_pago: str
     estado_registro: str
@@ -360,18 +422,14 @@ class RegistroGastoUpdate(BaseModel):
     id_concepto: int | None = None
     id_proveedor: int | None = None
     id_tipo_doc: int | None = None
-    numero_documento: str | None = None
-    fecha_vencimiento: date | None = None
+    numero_documento: texto_opcional(50) = None
+    fecha_emision: date | None = None
     monto_original: Decimal | None = Field(default=None, gt=0, max_digits=15, decimal_places=2)
     moneda: Moneda | None = None
-    observaciones: str | None = None
+    observaciones: TextoOpcional = None
 
 
 # --- 5. ESQUEMAS PARA REGISTRO_PAGOS ---
-
-class MonedaEnum(str, Enum):
-    USD = "USD"
-    PEN = "PEN"
 
 class RegistroPagoCreate(BaseModel):
     """
@@ -397,7 +455,7 @@ class RegistroPago(BaseModel):
     moneda: str
     importe: Decimal
     tipo_cambio: Decimal
-    estado_pago: Optional[str] = "PAGADO"
+    estado_pago: Optional[str] = EstadoPago.PAGADO
     fecha_pago: Optional[date] = None
     id_importador: Optional[int] = None
     id_gasto: Optional[int] = None
@@ -484,7 +542,7 @@ class UsuarioBase(BaseModel):
     is_active: bool = True
 
 class UsuarioCreate(UsuarioBase):
-    id_rol: Literal[1, 2, 3, 4]
+    id_rol: Rol
     username: Username
     email: Email
     password: PasswordSegura  # Recibido en texto plano, jamás devuelto
@@ -493,6 +551,33 @@ class Usuario(UsuarioBase):
     id_usuario: int
     created_at: datetime
     # Se excluye deliberadamente password y hashed_password para máxima seguridad
+    model_config = ConfigDict(from_attributes=True)
+
+class UsuarioListado(Usuario):
+    """Fila de la pantalla de usuarios (sin contraseña)."""
+    rol_nombre: Optional[str] = None
+    clave_cambiada_en: Optional[datetime] = None
+
+class UsuarioCambio(BaseModel):
+    """Lo que el Administrador puede cambiar de una cuenta (el nombre de usuario no cambia)."""
+    model_config = ConfigDict(extra="forbid")
+    email: Optional[Email] = None
+    id_rol: Optional[Rol] = None
+    is_active: Optional[bool] = None
+
+class ClaveNueva(BaseModel):
+    """Contraseña que el Administrador asigna a otra cuenta."""
+    password: PasswordSegura
+
+class CambioClavePropia(BaseModel):
+    """Cambio de la contraseña propia: exige la actual."""
+    clave_actual: str = Field(min_length=1)
+    clave_nueva: PasswordSegura
+
+class RolOpcion(BaseModel):
+    id_rol: int
+    nombre: str
+    descripcion: Optional[str] = None
     model_config = ConfigDict(from_attributes=True)
 
 # -- AuditLog --
@@ -569,14 +654,14 @@ class GastoEliminadoResponse(AuditoriaBaseResponse):
     id_dam: int
     id_concepto: int
     monto_original: Decimal
-    moneda: str = "USD"
+    moneda: str = Moneda.USD
     estado_pago: Optional[str] = None
     estado_registro: Optional[str] = None
     created_at: Optional[datetime] = None
     id_proveedor: Optional[int] = None
     id_tipo_doc: Optional[int] = None
     numero_documento: Optional[str] = None
-    fecha_vencimiento: Optional[date] = None
+    fecha_emision: Optional[date] = None   # fecha de emisión del documento
     observaciones: Optional[str] = None
 
 class PagoEliminadoResponse(AuditoriaBaseResponse):

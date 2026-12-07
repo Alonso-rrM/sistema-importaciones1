@@ -1,12 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import { useState } from 'react';
 import api from '../services/api';
 import { acortarRazonSocial } from '../utils/textUtils';
+import { CATEGORIA_PROVEEDOR } from '../constants';
+import { mensajeDeError } from '../context/interaccion';
+import { validarRuc } from '../utils/validaciones';
 
-const ModalCrearProveedorRapido = ({
-  isOpen,
+const FormularioProveedorRapido = ({
   onClose,
   onProveedorCreado,
-  categoriaDefecto = 'NACIONAL'
+  categoriaDefecto = CATEGORIA_PROVEEDOR.NACIONAL
 }) => {
   const [categoria, setCategoria] = useState(categoriaDefecto);
   const [ruc, setRuc] = useState('');
@@ -15,22 +17,12 @@ const ModalCrearProveedorRapido = ({
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState({ texto: '', tipo: '' });
 
-  useEffect(() => {
-    if (isOpen) {
-      setCategoria(categoriaDefecto);
-      setRuc('');
-      setNombre('');
-      setMensaje({ texto: '', tipo: '' });
-      setBuscandoRuc(false);
-      setGuardando(false);
-    }
-  }, [isOpen, categoriaDefecto]);
-
-  if (!isOpen) return null;
-
   const mostrarAlerta = (texto, tipo = 'info') => {
     setMensaje({ texto, tipo });
   };
+
+  // Nacionales y entidades del Estado tienen RUC peruano (se valida y se puede consultar en SUNAT)
+  const esPeruano = categoria !== CATEGORIA_PROVEEDOR.INTERNACIONAL;
 
   const handleBuscarSunat = async () => {
     const rucLimpio = ruc.trim();
@@ -53,7 +45,7 @@ const ModalCrearProveedorRapido = ({
       }
     } catch (err) {
       console.error('Error buscando RUC en SUNAT:', err);
-      mostrarAlerta('No se pudo consultar el RUC en SUNAT. Puedes ingresar el nombre manualmente.', 'error');
+      mostrarAlerta(`SUNAT: ${mensajeDeError(err, 'no se pudo consultar el RUC.')} Puedes ingresar el nombre manualmente y guardar.`, 'error');
     } finally {
       setBuscandoRuc(false);
     }
@@ -62,7 +54,7 @@ const ModalCrearProveedorRapido = ({
   const handleRucKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (categoria === 'NACIONAL') {
+      if (esPeruano) {
         handleBuscarSunat();
       }
     }
@@ -73,16 +65,21 @@ const ModalCrearProveedorRapido = ({
     setMensaje({ texto: '', tipo: '' });
 
     const nombreLimpio = nombre.trim();
-    const rucLimpio = ruc.trim();
+    let rucLimpio = ruc.trim();
 
     if (!nombreLimpio) {
       mostrarAlerta('El nombre o razón social es obligatorio.', 'error');
       return;
     }
 
-    if (categoria === 'NACIONAL' && rucLimpio && (rucLimpio.length !== 11 || isNaN(rucLimpio))) {
-      mostrarAlerta('Si ingresas un RUC nacional, debe tener 11 dígitos.', 'error');
-      return;
+    // Proveedor peruano: RUC opcional, pero si se ingresa debe ser válido (dígito verificador incluido)
+    if (categoria !== CATEGORIA_PROVEEDOR.INTERNACIONAL) {
+      const { valor, error } = validarRuc(rucLimpio, { opcional: true });
+      if (error) {
+        mostrarAlerta(error, 'error');
+        return;
+      }
+      rucLimpio = valor ?? '';
     }
 
     setGuardando(true);
@@ -102,8 +99,7 @@ const ModalCrearProveedorRapido = ({
       onClose();
     } catch (err) {
       console.error('Error al registrar proveedor:', err);
-      const detalle = err.response?.data?.detail || err.message || 'Error al guardar proveedor';
-      mostrarAlerta(`Error: ${detalle}`, 'error');
+      mostrarAlerta(`Error: ${mensajeDeError(err, 'Error al guardar proveedor')}`, 'error');
     } finally {
       setGuardando(false);
     }
@@ -163,12 +159,12 @@ const ModalCrearProveedorRapido = ({
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
               Tipo de Proveedor
             </label>
-            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-950 rounded-lg border border-slate-800">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 bg-slate-950 rounded-lg border border-slate-800">
               <button
                 type="button"
-                onClick={() => setCategoria('NACIONAL')}
+                onClick={() => setCategoria(CATEGORIA_PROVEEDOR.NACIONAL)}
                 className={`py-1.5 px-3 rounded text-xs font-semibold transition ${
-                  categoria === 'NACIONAL'
+                  categoria === CATEGORIA_PROVEEDOR.NACIONAL
                     ? 'bg-teal-600 text-white shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
@@ -177,14 +173,25 @@ const ModalCrearProveedorRapido = ({
               </button>
               <button
                 type="button"
-                onClick={() => setCategoria('INTERNACIONAL')}
+                onClick={() => setCategoria(CATEGORIA_PROVEEDOR.INTERNACIONAL)}
                 className={`py-1.5 px-3 rounded text-xs font-semibold transition ${
-                  categoria === 'INTERNACIONAL'
+                  categoria === CATEGORIA_PROVEEDOR.INTERNACIONAL
                     ? 'bg-teal-600 text-white shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 🌏 Internacional (China / Ext.)
+              </button>
+              <button
+                type="button"
+                onClick={() => setCategoria(CATEGORIA_PROVEEDOR.ESTADO_O_TRIBUTO)}
+                className={`py-1.5 px-3 rounded text-xs font-semibold transition ${
+                  categoria === CATEGORIA_PROVEEDOR.ESTADO_O_TRIBUTO
+                    ? 'bg-teal-600 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                🏛️ Estado / Tributo (SUNAT)
               </button>
             </div>
           </div>
@@ -192,20 +199,23 @@ const ModalCrearProveedorRapido = ({
           {/* Campo RUC / Identificación Fiscal */}
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-              {categoria === 'NACIONAL' ? 'RUC (11 dígitos) *' : 'Tax ID / Identificación Fiscal (Opcional)'}
+              {esPeruano ? 'RUC (11 dígitos) *' : 'Tax ID / Identificación Fiscal (Opcional)'}
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={ruc}
-                onChange={(e) => setRuc(e.target.value.replace(/\D/g, '').slice(0, categoria === 'NACIONAL' ? 11 : 20))}
+                onChange={(e) => setRuc(esPeruano
+                  ? e.target.value.replace(/\D/g, '').slice(0, 11)
+                  // Identificación del exterior: letras, números y guion (máx. 11, el largo de la columna)
+                  : e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 11))}
                 onKeyDown={handleRucKeyDown}
-                placeholder={categoria === 'NACIONAL' ? 'Ej. 20123456789' : 'Ej. CN1234567 (opcional)'}
-                maxLength={categoria === 'NACIONAL' ? 11 : 20}
+                placeholder={esPeruano ? 'Ej. 20123456789' : 'Ej. CN1234567 (opcional)'}
+                maxLength={11}
                 className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 font-mono focus:border-teal-500 focus:outline-none"
                 autoFocus
               />
-              {categoria === 'NACIONAL' && (
+              {esPeruano && (
                 <button
                   type="button"
                   onClick={handleBuscarSunat}
@@ -227,7 +237,7 @@ const ModalCrearProveedorRapido = ({
                 </button>
               )}
             </div>
-            {categoria === 'NACIONAL' && (
+            {esPeruano && (
               <p className="text-[10px] text-slate-500 mt-1">
                 Presiona Enter o el botón SUNAT para autocompletar la razón social oficial.
               </p>
@@ -237,14 +247,14 @@ const ModalCrearProveedorRapido = ({
           {/* Campo Nombre / Razón Social */}
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-              {categoria === 'NACIONAL' ? 'Razón Social / Nombre Comercial *' : 'Nombre de la Fábrica o Empresa *'}
+              {esPeruano ? 'Razón Social / Nombre Comercial *' : 'Nombre de la Fábrica o Empresa *'}
             </label>
             <input
               type="text"
               required
               value={nombre}
               onChange={(e) => setNombre(e.target.value)}
-              placeholder={categoria === 'NACIONAL' ? 'Ej. DISTRIBUIDORA LOGÍSTICA S.A.C.' : 'Ej. Yiwu Import & Export Ltd.'}
+              placeholder={esPeruano ? 'Ej. DISTRIBUIDORA LOGÍSTICA S.A.C.' : 'Ej. Yiwu Import & Export Ltd.'}
               className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-teal-500 focus:outline-none"
             />
           </div>
@@ -282,6 +292,9 @@ const ModalCrearProveedorRapido = ({
     </div>
   );
 };
+
+/** El formulario se monta al abrir el modal: cada apertura empieza vacío y con la categoría por defecto. */
+const ModalCrearProveedorRapido = ({ isOpen, ...props }) => (isOpen ? <FormularioProveedorRapido {...props} /> : null);
 
 export default ModalCrearProveedorRapido;
 
