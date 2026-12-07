@@ -252,7 +252,7 @@ const Dams = () => {
       const params = {};
       if (debouncedSearch) params.search = debouncedSearch;
       if (canalFiltro) params.canal_control = canalFiltro;
-      if (aforoFiltro !== '') params.aforo_realizado = aforoFiltro === 'SI';
+      if (aforoFiltro !== '') params.aforo_realizado = aforoFiltro === 'REALIZADO';
       if (tipoValorFiltro) params.tipo_valor = tipoValorFiltro;
 
       await descargarExcel('/dams/exportar', params, 'Reporte_Dams.xlsx');

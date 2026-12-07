@@ -259,7 +259,7 @@ p = pagar2(g, v["id_voucher"], 200).json()
 rd = c.request("DELETE", f"/pagos/{p['id_pago']}", json={"motivo": "anulación de prueba"}, headers=H["teso"])
 chk("R8", "Anular pago devuelve exactamente el débito al voucher", rd.status_code == 200 and voucher(v["id_voucher"]).saldo_disponible == Decimal("500.00") and gasto(g).estado_pago == "PENDIENTE", f"saldo={voucher(v['id_voucher']).saldo_disponible} gasto={gasto(g).estado_pago}")
 
-m = mk_maestro("F-R9"); d = mk_dam(m, "DAM-R9"); g = mk_gasto(d, c_otro.id_concepto, 200); v = mk_voucher(500, num="OP-R9")
+m = mk_maestro("F-R9"); d = mk_dam(m, "DAM-R9"); g = mk_gasto(d, c_otro.id_concepto, 200); v = mk_voucher(500, num="OP-Z1")
 a = pagar2(g, v["id_voucher"], 50, extra={"Idempotency-Key": "doble-clic"}); b = pagar2(g, v["id_voucher"], 50, extra={"Idempotency-Key": "doble-clic"})
 chk("R9", "Doble clic con misma clave = un solo cobro", a.json()["id_pago"] == b.json()["id_pago"] and voucher(v["id_voucher"]).saldo_disponible == Decimal("450.00"), f"saldo={voucher(v['id_voucher']).saldo_disponible}")
 
@@ -1086,6 +1086,61 @@ chk("Q3", "El semáforo de Tesorería informa la deuda por antigüedad desde la 
     r_q3.status_code == 200 and {"HASTA_7_DIAS", "DE_8_A_30_DIAS", "MAS_DE_30_DIAS", "total_deuda"} <= set(sem)
     and float(sem.get("MAS_DE_30_DIAS", 0)) >= 87 and float(sem.get("total_deuda", 0)) >= float(sem.get("MAS_DE_30_DIAS", 0)),
     f"{r_q3.status_code} {sem}")
+
+# ==========================================
+# Z) CIFRAS: EXCEL DE GASTOS, ESTADO DE CUENTA, AVANCE DE PAGOS Y FECHA FINAL DE REPORTES
+# ==========================================
+print("\n=========== Z) CIFRAS CORRECTAS EN EXCEL, ESTADO DE CUENTA Y REPORTES ===========")
+m_r = mk_maestro("F-Z1"); d_r = mk_dam(m_r, "DAM-Z1")
+g_r1 = mk_gasto(d_r, c_otro.id_concepto, 100, "USD", doc_n="F009-91")      # USD 100 pagado con S/ 300 a TC 3.00
+g_r2 = mk_gasto(d_r, c_otro.id_concepto, 100, "USD", doc_n="F009-92")      # USD 100 sin pagar
+v_r = mk_voucher(1000, "PEN", num="OP-ZC1")
+r_r0 = pagar2(g_r1, v_r["id_voucher"], "300.00", "PEN", "3.00")
+rx = c.get("/gastos/exportar", params={"search": num_dam("DAM-Z1")}, headers=H["audi"])
+fila_r1 = fila_r2 = None
+if rx.status_code == 200:
+    for ws in openpyxl.load_workbook(io.BytesIO(rx.content)).worksheets:
+        cab = [str(x.value) for x in ws[1]] if ws.max_row else []
+        if "Total Pagado" in cab and "N° Documento Gasto" in cab:
+            ip, isal, idoc = cab.index("Total Pagado"), cab.index("Saldo Pendiente"), cab.index("N° Documento Gasto")
+            for fila in ws.iter_rows(min_row=2, values_only=True):
+                if fila[idoc] == "F009-91": fila_r1 = (float(fila[ip]), float(fila[isal]))
+                if fila[idoc] == "F009-92": fila_r2 = (float(fila[ip]), float(fila[isal]))
+chk("Z1", "El Excel de gastos convierte los pagos a la moneda del gasto: USD 100 pagado con S/ 300 (TC 3.00) -> pagado 100.00 y saldo 0.00; el no pagado queda 0 / 100",
+    r_r0.status_code == 200 and fila_r1 == (100.0, 0.0) and fila_r2 == (0.0, 100.0), f"pago={r_r0.status_code} {det(r_r0)} fila1={fila_r1} fila2={fila_r2}")
+
+r_ec = c.get(f"/maestros/{m_r}/estado_cuenta", params={"tipo_cambio_referencial": "3.80"}, headers=H["audi"])
+j_ec = r_ec.json() if r_ec.status_code == 200 else {}
+chk("Z2", "Estado de cuenta: lo pagado se mide con la regla única (USD 100 de USD 200 = 50%), sin importar la moneda del pago",
+    r_ec.status_code == 200 and float(j_ec.get("total_general_gastos_pen", 0)) == 760.0 and float(j_ec.get("total_general_pagado_pen", 0)) == 380.0
+    and float(j_ec.get("porcentaje_amortizado", 0)) == 50.0,
+    f"{r_ec.status_code} gastos={j_ec.get('total_general_gastos_pen')} pagado={j_ec.get('total_general_pagado_pen')} %={j_ec.get('porcentaje_amortizado')}")
+
+# Avance de pagos: el saldo pendiente descuenta lo ya amortizado y no mezcla monedas
+g_r3 = mk_gasto(d_r, c_otro.id_concepto, 300, "PEN", doc_n="F009-93")
+v_r3 = mk_voucher(1000, "PEN", num="OP-ZC2")
+r_r3 = pagar2(g_r3, v_r3["id_voucher"], "100.00", "PEN", "1.00")
+r_kpi = c.get(f"/maestros/{m_r}/kpi-gastos", headers=H["audi"])
+saldos_kpi = []
+if r_kpi.status_code == 200:
+    for etapa in r_kpi.json().get("etapas", {}).values():
+        if isinstance(etapa, dict):
+            for item in etapa.get("checklist", []):
+                if item.get("saldos_por_moneda"): saldos_kpi.append(item["saldos_por_moneda"])
+chk("Z3", "Avance de pagos: el saldo pendiente descuenta lo ya pagado y se informa por moneda (USD 100 y S/ 200 pendientes en el mismo concepto, sin sumarlos)",
+    r_r3.status_code == 200 and r_kpi.status_code == 200 and {"USD": 100.0, "PEN": 200.0} in saldos_kpi,
+    f"{r_kpi.status_code} {saldos_kpi}")
+
+# Reportes: el gasto creado HOY aparece cuando la fecha final es hoy
+hoy_r = str(datetime.date.today())
+rg = c.get("/reportes/analytics-cockpit", params={"fecha_inicio": hoy_r, "fecha_fin": hoy_r}, headers=H["admin"])
+rg_sin = c.get("/reportes/analytics-cockpit", params={"fecha_inicio": hoy_r, "fecha_fin": str(datetime.date.today() - datetime.timedelta(days=1))}, headers=H["admin"])
+def total_deuda(resp):
+    sem = (resp.json() or {}).get("semaforo_tesoreria", {}) if resp.status_code == 200 else {}
+    return float(sem.get("usd", {}).get("total_deuda", 0)) + float(sem.get("pen", {}).get("total_deuda", 0))
+chk("Z4", "Reportes con fecha final = hoy incluyen lo registrado hoy (antes se excluía todo el último día)",
+    rg.status_code == 200 and total_deuda(rg) > 0 and total_deuda(rg_sin) == 0,
+    f"hoy..hoy={rg.status_code} deuda={total_deuda(rg)} / rango vacío deuda={total_deuda(rg_sin)}")
 
 fallas = [x for x in R if not x[2]]
 print(f"\nRESUMEN TOTAL: {len(R)-len(fallas)}/{len(R)} pruebas pasan." + (" Fallan: " + ", ".join(x[0] for x in fallas) if fallas else ""))

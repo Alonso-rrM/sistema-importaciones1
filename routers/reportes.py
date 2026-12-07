@@ -1,5 +1,5 @@
 from typing import Optional
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
@@ -54,7 +54,7 @@ def obtener_analytics_cockpit(
     if fecha_inicio:
         m_filtros.append(models.MaestroImportacion.created_at >= fecha_inicio)
     if fecha_fin:
-        m_filtros.append(models.MaestroImportacion.created_at <= fecha_fin)
+        m_filtros.append(models.MaestroImportacion.created_at < fecha_fin + timedelta(days=1))
 
     maestros = db.query(models.MaestroImportacion).filter(*m_filtros).all()
 
@@ -112,7 +112,7 @@ def obtener_analytics_cockpit(
     if fecha_inicio:
         g_query = g_query.filter(models.RegistroGasto.created_at >= fecha_inicio)
     if fecha_fin:
-        g_query = g_query.filter(models.RegistroGasto.created_at <= fecha_fin)
+        g_query = g_query.filter(models.RegistroGasto.created_at < fecha_fin + timedelta(days=1))
 
     gastos = g_query.all()
 
@@ -218,7 +218,7 @@ def exportar_sabana_liquidaciones(
     if fecha_inicio:
         query = query.filter(models.RegistroGasto.created_at >= fecha_inicio)
     if fecha_fin:
-        query = query.filter(models.RegistroGasto.created_at <= fecha_fin)
+        query = query.filter(models.RegistroGasto.created_at < fecha_fin + timedelta(days=1))
 
     gastos = query.order_by(
         models.MaestroImportacion.numero_factura.asc(),
