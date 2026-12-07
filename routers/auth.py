@@ -101,7 +101,9 @@ def inicializar_sistema(payload: SetupInicialRequest, db: Session = Depends(get_
 @limiter.limit("5/minute")
 def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     # 1. Buscar al usuario por username
-    user = db.query(models.Usuario).filter(models.Usuario.username == form_data.username).first()
+    # La fila del usuario se bloquea durante todo el intento: dos contraseñas erróneas simultáneas no pueden
+    # leer el mismo contador y pisarse (así el bloqueo cuenta todos los intentos, incluso en ráfaga).
+    user = db.query(models.Usuario).filter(models.Usuario.username == form_data.username).with_for_update().first()
 
     ahora = datetime.datetime.utcnow()
     if user and user.bloqueado_hasta and user.bloqueado_hasta > ahora:

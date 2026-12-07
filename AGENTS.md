@@ -139,7 +139,7 @@ Frontend (`frontend/src/`):
     `joinedload`/`selectinload`. Toda clave foránea que se filtra lleva índice (modelo y migración). En el frontend, cada
     página se carga con `lazy()` en `App.jsx`.
 25. Sesiones: cada token lleva `jti`; `POST /logout` lo guarda en `sesiones_revocadas` y deja de valer al instante.
-    5 contraseñas erróneas seguidas bloquean la cuenta 15 minutos (`routers/auth.py`); el Administrador la desbloquea
+    5 contraseñas erróneas seguidas bloquean la cuenta 15 minutos (`routers/auth.py`, con la fila del usuario bloqueada para contar también las ráfagas); el Administrador la desbloquea
     restableciendo la contraseña. `SECRET_KEY` debe tener 32+ caracteres (`security.py` avisa si es débil, sin impedir el arranque).
     Un error del proveedor de RUC se informa como 502 (un 401 haría creer que la sesión venció).
 26. Dependencias: `requirements.txt` y `package-lock.json` se mantienen sin vulnerabilidades conocidas. El flujo

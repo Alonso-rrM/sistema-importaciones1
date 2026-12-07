@@ -1266,6 +1266,16 @@ r_w4a = c.put(f"/usuarios/{id_teso2}/clave", json={"password": "Otra-Clave-77"},
 r_w4b = anon.post("/login", data={"username": "teso2", "password": "Otra-Clave-77"}, headers={"X-Auth-Mode": "bearer"})
 chk("W4", "El Administrador desbloquea la cuenta restableciendo la contraseña", r_w4a.status_code == 200 and r_w4b.status_code == 200, f"{r_w4a.status_code} {det(r_w4a)} / {r_w4b.status_code}")
 
+# W6: intentos fallidos SIMULTÁNEOS (varios a la vez, como un script o un doble clic) también cuentan todos
+r_w6u = c.post("/usuarios/", json={"id_rol": 3, "username": "rafaga.login", "email": "rafaga@empresa.pe", "password": "ClaveSegura123"}, headers=H["admin"])
+def mal_login(_):
+    return _TC(main.app).post("/login", data={"username": "rafaga.login", "password": "incorrecta"}).status_code
+with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool_w:
+    codigos_w6 = list(pool_w.map(mal_login, range(8)))
+r_w6 = anon.post("/login", data={"username": "rafaga.login", "password": "ClaveSegura123"}, headers={"X-Auth-Mode": "bearer"})
+chk("W6", "8 contraseñas erróneas a la vez cuentan todas: después la cuenta queda bloqueada (429), aun con la contraseña correcta",
+    r_w6u.status_code == 200 and r_w6.status_code == 429, f"{codigos_w6} -> {r_w6.status_code} {det(r_w6)}")
+
 from services.sunat import consultar_ruc, ErrorConsultaRuc
 import requests as _rq
 class _Resp:
