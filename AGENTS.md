@@ -121,6 +121,8 @@ Frontend (`frontend/src/`):
 19. Toda relación padre→hijos de `models.py` lleva `passive_deletes="all"` (lo exige `tests/test_modelo_borrados.py`):
     así, borrar un registro en uso lo rechaza la base ("está en uso") en lugar de dejar sus hijos con la referencia
     en NULL (pasó con un proveedor borrado definitivamente: sus gastos quedaron sin proveedor).
+20. Si falla la carga de una lista, la pantalla lo avisa con `avisoDeCarga` (`context/interaccion.js`); nunca
+    mostrar una lista vacía en silencio.
 21. Para editar, borrar o anular algo que mueve dinero se bloquea la fila con `bloquear_gasto_para_modificar` /
     `bloquear_voucher_para_modificar` (`services/pagos.py`). Orden fijo en todo el sistema: PRIMERO el gasto, DESPUÉS el voucher
     (así no hay interbloqueos). Las rutas que bloquean y esperan son `def`, no `async def` (no congelan a las demás usuarias).
@@ -128,8 +130,10 @@ Frontend (`frontend/src/`):
     `uq_gasto_documento_activo` (migración `a8c2f5d7e913`). La revisión previa de la aplicación da el aviso normal; si dos
     personas guardan a la vez, `_confirmar_cambios` (`routers/finanzas.py`) traduce el rechazo de la base al mismo aviso.
     Si cambias la regla de duplicados, cámbiala en el índice (modelo y migración) y en la revisión previa.
-20. Si falla la carga de una lista, la pantalla lo avisa con `avisoDeCarga` (`context/interaccion.js`); nunca
-    mostrar una lista vacía en silencio.
+23. Lo que sube la usuaria se acota: la carga masiva (`_leer_excel_seguro` en `routers/catalogos.py`) solo admite `.xlsx` de
+    hasta 5 MB y 5,000 filas y no muestra errores internos. Un pago no puede llevar fecha futura. `main.py` pone cabeceras
+    de seguridad y `Cache-Control: no-store` a la API (la CSP y HTTPS van en el servidor web). El frontend envuelve cada
+    pantalla en `components/LimiteDeErrores.jsx` para que un fallo de dibujo no deje la página en blanco.
 
 ## 5. Estado del plan de mejora
 

@@ -6,6 +6,7 @@ import Setup from './pages/Setup'
 import AdminPanel from './pages/AdminPanel'
 import Usuarios from './pages/Usuarios'
 import Layout from './components/Layout'
+import LimiteDeErrores from './components/LimiteDeErrores'
 import Proveedores from './pages/Proveedores'
 import Importadores from './pages/Importadores'
 import Agentes from './pages/Agentes'
@@ -27,6 +28,7 @@ function App() {
     <ThemeProvider>
       <ProveedorInteraccion>
       <BrowserRouter>
+        <LimiteDeErrores>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/setup" element={<Setup />} />
@@ -64,6 +66,7 @@ function App() {
 
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
+        </LimiteDeErrores>
       </BrowserRouter>
       </ProveedorInteraccion>
     </ThemeProvider>

@@ -289,8 +289,49 @@ def _limpiar_valor(v):
     return v
 
 
+def _mensaje_de_fila(error: Exception) -> str:
+    """Solo se muestra el mensaje de errores propios (en español); de lo demás, un texto genérico."""
+    if isinstance(error, (ValueError, HTTPException)) or type(error).__name__ in ("ValorInvalido", "ErrorDeNegocio"):
+        return str(getattr(error, "detail", None) or error)
+    return "datos no válidos para este catálogo."
+
+
+LIMITE_BYTES_EXCEL = 5 * 1024 * 1024           # tamaño máximo del archivo subido
+LIMITE_BYTES_DESCOMPRIMIDO = 50 * 1024 * 1024  # un .xlsx es un ZIP: se limita también lo que ocupa abierto
+LIMITE_FILAS_EXCEL = 5000
+
+
+def _leer_excel_seguro(archivo: UploadFile):
+    """Lee el Excel subido con límites de tamaño, formato y filas. Devuelve un DataFrame."""
+    import pandas as pd
+    import zipfile
+
+    nombre = (archivo.filename or "").lower()
+    if not nombre.endswith(".xlsx"):
+        raise HTTPException(status_code=400, detail="El archivo debe ser un Excel (.xlsx).")
+
+    contenido = archivo.file.read(LIMITE_BYTES_EXCEL + 1)
+    if len(contenido) > LIMITE_BYTES_EXCEL:
+        raise HTTPException(status_code=413, detail="El archivo supera el máximo de 5 MB.")
+    if not contenido.startswith(b"PK\x03\x04"):
+        raise HTTPException(status_code=400, detail="El archivo no es un Excel (.xlsx) válido.")
+    try:
+        with zipfile.ZipFile(io.BytesIO(contenido)) as zip_xlsx:
+            if sum(i.file_size for i in zip_xlsx.infolist()) > LIMITE_BYTES_DESCOMPRIMIDO:
+                raise HTTPException(status_code=400, detail="El Excel es demasiado grande al abrirlo.")
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=400, detail="El archivo no es un Excel (.xlsx) válido.")
+    try:
+        df = pd.read_excel(io.BytesIO(contenido))
+    except Exception:
+        raise HTTPException(status_code=400, detail="No se pudo leer el Excel. Revise que no esté dañado ni protegido con contraseña.")
+    if len(df) > LIMITE_FILAS_EXCEL:
+        raise HTTPException(status_code=400, detail=f"El Excel tiene {len(df)} filas; el máximo es {LIMITE_FILAS_EXCEL}.")
+    return df
+
+
 @router.post("/admin/carga-masiva", tags=["Admin"])
-async def carga_masiva_excel(
+def carga_masiva_excel(
     catalogo: str,
     archivo: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -298,25 +339,15 @@ async def carga_masiva_excel(
 ):
     """
     Carga masiva de catálogos desde Excel. Solo SuperAdmin (Rol 1).
-    
+
     Parámetro 'catalogo': uno de
         roles | bancos | conceptos | proveedores | agentes | importadores | almacenes
-    
-    El archivo debe ser un .xlsx con las columnas correctas para cada catálogo.
+
+    El archivo debe ser un .xlsx (máx. 5 MB y 5,000 filas) con las columnas correctas para cada catálogo.
     """
-    try:
-        import pandas as pd
-    except ImportError:
-        raise HTTPException(status_code=500, detail="Librería 'pandas' no instalada en el servidor.")
+    import pandas as pd
 
-    if not archivo.filename.endswith(('.xlsx', '.xls')):
-        raise HTTPException(status_code=400, detail="El archivo debe ser un Excel (.xlsx o .xls).")
-
-    contenido = await archivo.read()
-    try:
-        df = pd.read_excel(io.BytesIO(contenido))
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"No se pudo leer el Excel: {str(e)}")
+    df = _leer_excel_seguro(archivo)
 
     # Limpiar NaN globalmente
     df = df.where(pd.notnull(df), None)
@@ -350,7 +381,7 @@ async def carga_masiva_excel(
             nombre_val = row.get("nombre", f"Fila {fila_num}")
             errores.append(f"Fila {fila_num} '{nombre_val}': ya existe o viola una restricción única.")
         except Exception as e:
-            errores.append(f"Fila {fila_num}: {str(e)}")
+            errores.append(f"Fila {fila_num}: {_mensaje_de_fila(e)}")
 
     db.commit()
 

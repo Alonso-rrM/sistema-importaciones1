@@ -1208,6 +1208,39 @@ chk("Y3", "Pago y edición del monto del mismo gasto a la vez: el resultado es c
     cod_pago in (200, 400) and cod_edit in (200, 403) and coherente,
     f"pago={cod_pago} edición={cod_edit} monto={gy3.monto_original} estado={gy3.estado_pago}")
 
+# ==========================================
+# X) PROTECCIONES RÁPIDAS: CARGA MASIVA, FECHAS FUTURAS Y CABECERAS
+# ==========================================
+print("\n=========== X) CARGA MASIVA ACOTADA, FECHAS FUTURAS Y CABECERAS ===========")
+def subir_crudo(nombre, contenido, catalogo="conceptos"):
+    return c.post(f"/admin/carga-masiva?catalogo={catalogo}", files={"archivo": (nombre, contenido, "application/octet-stream")}, headers=H["admin"])
+r_x1 = subir_crudo("falso.xlsx", b"esto no es un excel")
+r_x2 = subir_crudo("enorme.xlsx", b"PK\x03\x04" + b"0" * (5 * 1024 * 1024 + 10))
+r_x3 = subir_crudo("datos.csv", b"nombre\nA")
+chk("X1", "Carga masiva: rechaza un archivo que no es Excel (400), uno de más de 5 MB (413) y una extensión no admitida (400), sin exponer detalles internos",
+    r_x1.status_code == 400 and r_x2.status_code == 413 and r_x3.status_code == 400 and "Traceback" not in r_x1.text,
+    f"{r_x1.status_code} {r_x2.status_code} {r_x3.status_code} {det(r_x1)}")
+
+libro_x = openpyxl.Workbook(); hoja_x = libro_x.active; hoja_x.append(["nombre_concepto", "descripcion", "tipo_gasto"])
+for i in range(5001):
+    hoja_x.append([f"CONCEPTO X{i}", None, "FIJO_DESPACHO"])
+buf_x = io.BytesIO(); libro_x.save(buf_x)
+r_x4 = subir_crudo("muchas.xlsx", buf_x.getvalue())
+chk("X2", "Carga masiva: rechaza un Excel con más de 5,000 filas (400)", r_x4.status_code == 400 and "5000" in det(r_x4), f"{r_x4.status_code} {det(r_x4)}")
+
+m_x = mk_maestro("F-X1"); d_x = mk_dam(m_x, "DAM-X1")
+g_x = mk_gasto(d_x, c_otro.id_concepto, 100, "USD", doc_n="F009-X1")
+v_x = mk_voucher(1000, "USD", num="OP-X1")
+manana = str(datetime.date.today() + datetime.timedelta(days=1))
+r_x5 = pagar2(g_x, v_x["id_voucher"], "10.00", "USD", "1.00", extra=None) if False else c.post("/pagos/", json={"id_gasto": g_x, "voucher_id": v_x["id_voucher"], "moneda": "USD", "importe": "10.00", "tipo_cambio": "1.00", "pago_moneda_cruzada": False, "monto_moneda_origen": None, "fecha_pago": manana}, headers=H["teso"])
+chk("X3", "Un pago con fecha futura se rechaza (400)", r_x5.status_code == 400 and "futura" in det(r_x5), f"{r_x5.status_code} {det(r_x5)}")
+
+r_x6 = c.get("/maestros/", headers=H["admin"])
+chk("X4", "Las respuestas de la API llevan cabeceras de seguridad y no se guardan en caché",
+    r_x6.headers.get("x-content-type-options") == "nosniff" and r_x6.headers.get("x-frame-options") == "DENY"
+    and r_x6.headers.get("cache-control") == "no-store" and r_x6.headers.get("referrer-policy") == "no-referrer",
+    str(dict(r_x6.headers)))
+
 fallas = [x for x in R if not x[2]]
 print(f"\nRESUMEN TOTAL: {len(R)-len(fallas)}/{len(R)} pruebas pasan." + (" Fallan: " + ", ".join(x[0] for x in fallas) if fallas else ""))
 

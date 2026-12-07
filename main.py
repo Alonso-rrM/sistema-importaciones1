@@ -6,7 +6,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi import _rate_limit_exceeded_handler
 
 from fastapi.responses import JSONResponse
-from security import COOKIE_SESION, CSRF_HEADER
+from security import COOKIE_SESION, COOKIE_SECURE, CSRF_HEADER
 from dependencies import limiter
 from services.errores import ErrorDeNegocio
 from services.mensajes_validacion import traducir_errores
@@ -69,6 +69,24 @@ async def proteccion_csrf(request: Request, call_next):
     ):
         return JSONResponse(status_code=403, content={"detail": "Solicitud rechazada por protección CSRF."})
     return await call_next(request)
+
+
+@app.middleware("http")
+async def cabeceras_de_seguridad(request: Request, call_next):
+    """
+    Cabeceras de seguridad en toda respuesta de la API. Las respuestas con datos no se guardan en la caché
+    del navegador (una PC compartida no debe poder reabrirlas). La política CSP y HTTPS se configuran en el
+    servidor web que sirve la aplicación.
+    """
+    respuesta = await call_next(request)
+    respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
+    respuesta.headers.setdefault("X-Frame-Options", "DENY")
+    respuesta.headers.setdefault("Referrer-Policy", "no-referrer")
+    if not request.url.path.startswith(("/docs", "/redoc", "/openapi")):
+        respuesta.headers.setdefault("Cache-Control", "no-store")
+    if COOKIE_SECURE:
+        respuesta.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return respuesta
 
 
 # Inclusión de Routers Modulares (Arquitectura Limpia / Strangler Fig)

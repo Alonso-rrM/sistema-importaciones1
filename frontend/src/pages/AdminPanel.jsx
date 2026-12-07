@@ -144,7 +144,7 @@ export default function AdminPanel() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".xlsx,.xls"
+                  accept=".xlsx"
                   onChange={handleSeleccionarArchivo}
                   className="hidden"
                 />

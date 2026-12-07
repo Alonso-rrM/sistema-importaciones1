@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import LimiteDeErrores from './LimiteDeErrores';
 import { Outlet, NavLink, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { useTheme } from '../context/tema';
 import api from '../services/api';
@@ -146,7 +147,7 @@ function Layout() {
           </div>
         </header>
         <div className="flex-1 overflow-y-auto bg-slate-950">
-          <Outlet />
+          <LimiteDeErrores key={pathname}><Outlet /></LimiteDeErrores>
         </div>
       </div>
     </div>

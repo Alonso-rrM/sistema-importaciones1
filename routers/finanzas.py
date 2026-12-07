@@ -838,6 +838,8 @@ def actualizar_pago(
     update_data = pago_editado.model_dump(exclude_unset=True)
     fecha_anterior = db_pago.fecha_pago
     if update_data.get("fecha_pago") is not None:
+        if update_data["fecha_pago"] > date.today():
+            raise HTTPException(status_code=400, detail="La fecha de pago no puede ser futura.")
         db_pago.fecha_pago = update_data["fecha_pago"]
         registrar_auditoria_sync(
             db=db,

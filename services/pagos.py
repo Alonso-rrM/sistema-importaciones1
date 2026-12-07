@@ -278,6 +278,8 @@ def registrar_pago(db: Session, pago: schemas.RegistroPagoCreate, ctx: ContextoP
 
     # 3. Tipo de cambio
     fecha_pago = pago.fecha_pago or date.today()
+    if fecha_pago > date.today():
+        raise ErrorDeNegocio(400, "La fecha de pago no puede ser futura.")
     tc = _tipo_cambio_aplicado(db, pago, gasto, voucher, fecha_pago)
 
     # 4. Débito del voucher (en memoria: solo se guarda si todo lo demás es válido)
