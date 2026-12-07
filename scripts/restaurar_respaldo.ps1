@@ -44,6 +44,6 @@ if ($existe -match '1') { throw "La base '$BaseDestino' ya existe. Elija otro no
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear la base de destino.' }
 
 & $pgRestore -h $Servidor -p $Puerto -U $Usuario -d $BaseDestino --no-owner -- $Archivo
-if ($LASTEXITCODE -ne 0) { Write-Warning 'pg_restore informo avisos o errores; revise la salida de arriba.' }
+if ($LASTEXITCODE -ne 0) { throw "pg_restore fallo: la base '$BaseDestino' quedo creada pero incompleta. Revise la salida de arriba y borrela con: DROP DATABASE $BaseDestino" }
 
 Write-Host "Respaldo restaurado en la base '$BaseDestino'. Verifique: SELECT COUNT(*) FROM registro_gastos;"
