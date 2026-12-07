@@ -182,17 +182,18 @@ Deuda conocida y aceptada por ahora:
 
 ### Auditoría externa (`auditoria_sistema.md`): dónde vamos
 
-Se trabaja punto por punto, en la rama `claude/exciting-einstein-sntfhn` (Pull Request nº 3, pendiente de revisar y unir a `main`).
+Se trabajó punto por punto en la rama `claude/exciting-einstein-sntfhn`; el Pull Request nº 3 ya está unido a `main` (`09df345`).
 - Hecho: 1 cifras correctas (excel, estado de cuenta, avance, fecha final) · 2 integridad (bloqueos, índices únicos) ·
   3 protecciones rápidas (carga masiva acotada, fecha de pago, cabeceras, `LimiteDeErrores`) · 4 rendimiento (índices,
   carga diferida) · 5 sesiones (Salir revoca el token, bloqueo por intentos, cliente SUNAT) · 6 respaldos (ACL, rotación
-  con mínimo, `-CopiarA`; SIN probar en Windows todavía) · además, error de `key` duplicada en `Logistica.jsx`.
+  con mínimo, `-CopiarA`; probados en la PC de la casa: tarea programada, ACL, copia a carpeta local y restauración a una base nueva; falta probar `-CopiarA` con un disco externo real y la restauración con datos reales) · además, error de `key` duplicada en `Logistica.jsx`.
 - Hecho también: 7 dependencias (pyjwt, starlette, python-multipart y 12 paquetes npm actualizados) y CI con migraciones y auditoría semanal.
-- Hecho también (solo en local, sin subir hasta terminar las pruebas de la usuaria): peticiones canceladas con `AbortController` y tipo de cambio de Reportes como texto.
+- Hecho también: peticiones canceladas con `AbortController`, tipo de cambio de Reportes como texto, navegación más fluida (precarga y «Cargando...» tras 300 ms) y bloqueo de cuenta que cuenta también los intentos simultáneos.
 - Pendiente: cobertura de pruebas y reglas `B`/`S` de ruff · frontend (pruebas por capas) · cerrar la ruta `autorizar-levante`/`aforo_realizado` que se salta la
   máquina de estados (decisión de negocio) · registrar intentos de login fallidos en la bitácora.
-- Pendiente del lado de la usuaria: unir el PR nº 3; actualizar la PC del trabajo desde `main` (respaldo, migraciones
-  `a8c2f5d7e913` y `d3f81a6b2c45`, cambiar `SECRET_KEY`); probar los scripts de respaldo; prueba con las compañeras en Chrome.
+- La PC de la casa ya está al día (migración `d3f81a6b2c45`, `SECRET_KEY` y contraseña de PostgreSQL renovadas).
+- Pendiente del lado de la usuaria: actualizar la PC del trabajo desde `main` (respaldo, migraciones
+  `a8c2f5d7e913` y `d3f81a6b2c45`, cambiar `SECRET_KEY`, tarea de respaldo como Administrador); probar el respaldo con un disco externo y comparar una restauración con datos reales; prueba con las compañeras en Chrome.
 - Regla de React aprendida: dos hermanos NUNCA comparten `key`, aunque sean de distinto tipo (usar `avance-${id}`, `relaciones-${id}`).
 
 ## 6. Cómo verificar
