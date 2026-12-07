@@ -44,6 +44,8 @@ Archivos clave:
 - `scripts/`: `init_db.py` (base nueva), `seed_inicial.py` (roles y administrador), `crear_usuario.py`,
   `cargar_plantillas.py` (catálogos de `plantillas/*.xlsx` por la carga masiva de la API), `verificar_valores.py`,
   `reset_database.sql` (borra todos los datos) y `preparar_base_e2e.py` (solo pruebas).
+- Respaldos (Windows): `scripts/respaldo_automatico.ps1` (pg_dump diario verificado, rotación), `programar_respaldo.ps1`
+  (tarea programada, como Administrador) y `restaurar_respaldo.ps1` (solo a una base NUEVA). Ver README, sección Respaldos.
 - `.env.example`: todas las variables de entorno con su explicación. Si agregas una variable, documéntala ahí.
 - `constantes.DATOS_ROLES_INICIALES`: nombre y descripción de los roles; lo usan `/setup` y `seed_inicial.py`.
 - Usuarios: `routers/usuarios.py` (listar, crear, modificar rol/correo/activo, restablecer contraseña y
