@@ -121,3 +121,17 @@ test('conceptos: la clase aduanera se guarda y se edita la observación de un ga
   await page.getByRole('button', { name: 'Guardar Observación' }).click();
   await expect(page.getByText('"Demora de 2 días en el puerto"').first()).toBeVisible();
 });
+
+test('mientras llega la lista no se muestra la ficha vacía con su botón', async ({ page }) => {
+  // Regresión: al entrar a un catálogo aparecía un instante «Ficha de Proveedor» con «+ Registrar» y luego desaparecía.
+  await iniciarSesion(page);
+  await page.route('**/proveedores/?*', async (ruta) => {
+    await new Promise((resolver) => setTimeout(resolver, 1500));
+    await ruta.continue().catch(() => {});
+  });
+  await page.goto('/app/proveedores');
+  await page.waitForTimeout(600);                                   // la lista todavía no llega
+  expect(await page.getByText('Ficha de Proveedor').count()).toBe(0);   // se mira en ESE instante (toHaveCount reintentaría hasta que desapareciera)
+  await expect(page.getByText('NAVIERA E2E').first()).toBeVisible({ timeout: 8000 });   // llega y se muestra el primer registro
+  await expect(page.getByText('Ficha de Proveedor')).toHaveCount(0);
+});
