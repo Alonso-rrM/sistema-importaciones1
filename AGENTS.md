@@ -142,6 +142,10 @@ Frontend (`frontend/src/`):
     5 contraseñas erróneas seguidas bloquean la cuenta 15 minutos (`routers/auth.py`); el Administrador la desbloquea
     restableciendo la contraseña. `SECRET_KEY` debe tener 32+ caracteres (`security.py` avisa si es débil, sin impedir el arranque).
     Un error del proveedor de RUC se informa como 502 (un 401 haría creer que la sesión venció).
+26. Dependencias: `requirements.txt` y `package-lock.json` se mantienen sin vulnerabilidades conocidas. El flujo
+    `Dependencias` (`.github/workflows/dependencias.yml`) corre `pip-audit` y `npm audit` cada lunes; si falla, se actualiza
+    la dependencia (`npm audit fix` o subir la versión fijada) y se corren todas las verificaciones. El CI también comprueba
+    las migraciones (`alembic check` y bajar/subir la última).
 
 ## 5. Estado del plan de mejora
 
@@ -179,7 +183,8 @@ Se trabaja punto por punto, en la rama `claude/exciting-einstein-sntfhn` (Pull R
   3 protecciones rápidas (carga masiva acotada, fecha de pago, cabeceras, `LimiteDeErrores`) · 4 rendimiento (índices,
   carga diferida) · 5 sesiones (Salir revoca el token, bloqueo por intentos, cliente SUNAT) · 6 respaldos (ACL, rotación
   con mínimo, `-CopiarA`; SIN probar en Windows todavía) · además, error de `key` duplicada en `Logistica.jsx`.
-- Pendiente: CI (`alembic check`, `pip-audit`, `npm audit`, cobertura) · frontend (cancelar peticiones con `AbortController`,
+- Hecho también: 7 dependencias (pyjwt, starlette, python-multipart y 12 paquetes npm actualizados) y CI con migraciones y auditoría semanal.
+- Pendiente: cobertura de pruebas y reglas `B`/`S` de ruff · frontend (cancelar peticiones con `AbortController`,
   `parseFloat` en `Reportes.jsx`, pruebas por capas) · cerrar la ruta `autorizar-levante`/`aforo_realizado` que se salta la
   máquina de estados (decisión de negocio) · registrar intentos de login fallidos en la bitácora.
 - Pendiente del lado de la usuaria: unir el PR nº 3; actualizar la PC del trabajo desde `main` (respaldo, migraciones

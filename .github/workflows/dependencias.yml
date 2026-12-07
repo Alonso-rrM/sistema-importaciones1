@@ -1,0 +1,46 @@
+# Busca vulnerabilidades conocidas en las dependencias (Python y npm).
+# Corre cada lunes y cuando cambian los archivos de dependencias. Está separado de la verificación normal a propósito:
+# una vulnerabilidad nueva publicada hoy no debe bloquear un cambio que no tiene nada que ver. Si falla, hay que
+# actualizar la dependencia (ver AGENTS.md, regla 26).
+name: Dependencias
+
+on:
+  schedule:
+    - cron: "0 13 * * 1"
+  pull_request:
+    paths:
+      - requirements.txt
+      - frontend/package.json
+      - frontend/package-lock.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python (pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pip-audit
+      - run: pip-audit -r requirements.txt
+
+  frontend:
+    name: Frontend (npm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm audit --audit-level=high

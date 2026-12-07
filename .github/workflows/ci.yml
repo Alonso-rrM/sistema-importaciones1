@@ -50,6 +50,18 @@ jobs:
           pip install -r requirements-dev.txt
       - name: Linter (ruff)
         run: ruff check .
+      - name: Migraciones (el esquema de la base coincide con los modelos y la última migración sube y baja)
+        env:
+          PGPASSWORD: postgres
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/erp_migraciones
+          SECRET_KEY: clave-solo-para-verificar-migraciones-0123456789abcdef
+        run: |
+          psql -h localhost -U postgres -c "CREATE DATABASE erp_migraciones"
+          python scripts/init_db.py
+          alembic check
+          alembic downgrade -1
+          alembic upgrade head
+          alembic check
       - name: Pruebas (pytest, incluye la batería de seguridad contra PostgreSQL)
         run: pytest
 
