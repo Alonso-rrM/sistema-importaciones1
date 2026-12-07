@@ -68,3 +68,13 @@ test('en una pantalla de laptop todas las opciones del menú lateral son alcanza
   await usuarios.click();
   await expect(page).toHaveURL(/\/app\/usuarios/);
 });
+
+test('las pantallas se descargan en segundo plano: al navegar ya están listas', async ({ page }) => {
+  await iniciarSesion(page);
+  const pedidas = [];
+  page.on('request', (peticion) => { if (/assets\/(Gastos|Pagos|Vouchers)-[\w-]+\.js/.test(peticion.url())) pedidas.push(peticion.url()); });
+  await page.goto('/app/logistica');               // estoy en Logística: nadie ha abierto Gastos, Pagos ni Vouchers
+  await expect.poll(() => pedidas.length, { timeout: 8000 }).toBeGreaterThanOrEqual(3);
+  await page.getByRole('link', { name: /Gastos/ }).first().click();
+  await expect(page.getByText('Cargando...')).toHaveCount(0);
+});

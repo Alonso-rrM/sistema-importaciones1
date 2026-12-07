@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { Suspense } from 'react';
 import LimiteDeErrores from './LimiteDeErrores';
+import { precargarPantallas } from '../pantallas';
+import EsperaDePantalla from './EsperaDePantalla';
 import { Outlet, NavLink, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { useTheme } from '../context/tema';
 import api from '../services/api';
@@ -21,6 +23,8 @@ function Layout() {
 
   // Valida contra el servidor que la cookie de sesión siga vigente (y refresca nombre/rol).
   // Si expiró, el interceptor de api.js recibe 401 y redirige al login.
+  useEffect(() => { precargarPantallas(); }, []);
+
   useEffect(() => {
     if (!usuario) return;
     api.get('/me')
@@ -148,7 +152,7 @@ function Layout() {
           </div>
         </header>
         <div className="flex-1 overflow-y-auto bg-slate-950">
-          <LimiteDeErrores key={pathname}><Suspense fallback={<p className="p-8 text-sm text-slate-400">Cargando...</p>}><Outlet /></Suspense></LimiteDeErrores>
+          <LimiteDeErrores key={pathname}><Suspense fallback={<EsperaDePantalla />}><Outlet /></Suspense></LimiteDeErrores>
         </div>
       </div>
     </div>
