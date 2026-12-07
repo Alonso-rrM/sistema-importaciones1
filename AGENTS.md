@@ -135,6 +135,10 @@ Frontend (`frontend/src/`):
     de seguridad y `Cache-Control: no-store` a la API (la CSP y HTTPS van en el servidor web). El frontend envuelve cada
     pantalla en `components/LimiteDeErrores.jsx` para que un fallo de dibujo no deje la página en blanco.
 
+24. Rendimiento: cada pantalla hace un número FIJO de consultas (no una por fila): al listar, cargar las relaciones con
+    `joinedload`/`selectinload`. Toda clave foránea que se filtra lleva índice (modelo y migración). En el frontend, cada
+    página se carga con `lazy()` en `App.jsx`.
+
 ## 5. Estado del plan de mejora
 
 | Fase | Contenido | Estado |

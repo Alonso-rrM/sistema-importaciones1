@@ -1,27 +1,30 @@
+import { lazy } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { ThemeProvider } from './context/ThemeContext'
 import ProveedorInteraccion from './components/ProveedorInteraccion'
 import Login from './pages/Login'
 import Setup from './pages/Setup'
-import AdminPanel from './pages/AdminPanel'
-import Usuarios from './pages/Usuarios'
 import Layout from './components/Layout'
 import LimiteDeErrores from './components/LimiteDeErrores'
-import Proveedores from './pages/Proveedores'
-import Importadores from './pages/Importadores'
-import Agentes from './pages/Agentes'
-import Almacenes from './pages/Almacenes'
-import Bancos from './pages/Bancos'
 
-import Conceptos from './pages/Conceptos'
-import Comprobantes from './pages/Comprobantes'
-import Logistica from './pages/Logistica'
-import Dams from './pages/Dams'
-import Gastos from './pages/Gastos'
-import Pagos from './pages/Pagos'
-import Vouchers from './pages/Vouchers'
-import Auditoria from './pages/Auditoria'
-import Reportes from './pages/Reportes'
+
+// Cada pantalla se descarga solo al abrirla (el inicio de sesión carga más rápido)
+const AdminPanel = lazy(() => import('./pages/AdminPanel'))
+const Usuarios = lazy(() => import('./pages/Usuarios'))
+const Proveedores = lazy(() => import('./pages/Proveedores'))
+const Importadores = lazy(() => import('./pages/Importadores'))
+const Agentes = lazy(() => import('./pages/Agentes'))
+const Almacenes = lazy(() => import('./pages/Almacenes'))
+const Bancos = lazy(() => import('./pages/Bancos'))
+const Conceptos = lazy(() => import('./pages/Conceptos'))
+const Comprobantes = lazy(() => import('./pages/Comprobantes'))
+const Logistica = lazy(() => import('./pages/Logistica'))
+const Dams = lazy(() => import('./pages/Dams'))
+const Gastos = lazy(() => import('./pages/Gastos'))
+const Pagos = lazy(() => import('./pages/Pagos'))
+const Vouchers = lazy(() => import('./pages/Vouchers'))
+const Auditoria = lazy(() => import('./pages/Auditoria'))
+const Reportes = lazy(() => import('./pages/Reportes'))
 
 function App() {
   return (

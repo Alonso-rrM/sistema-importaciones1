@@ -148,6 +148,10 @@ class MaestroImportacion(Base):
     __tablename__ = "maestro_importaciones"
     __table_args__ = (
         Index("idx_maestro_created_id", "created_at", "id_maestro"),
+        Index("idx_maestro_importador", "id_importador"),
+        Index("idx_maestro_agente", "id_agente"),
+        Index("idx_maestro_proveedor", "id_proveedor"),
+        Index("idx_maestro_almacen", "id_almacen"),
     )
     id_maestro = Column(Integer, primary_key=True, index=True)
     numero_factura = Column(String(100), unique=True, nullable=False)
@@ -215,6 +219,7 @@ class RegistroGasto(Base):
         Index("idx_gasto_dam_created", "id_dam", "created_at"),
         Index("idx_gasto_proveedor", "id_proveedor"),
         Index("idx_gasto_concepto", "id_concepto"),
+        Index("idx_gasto_tipo_doc", "id_tipo_doc"),
         Index("idx_gasto_estado_pago", "estado_pago"),
         # Un mismo comprobante del mismo proveedor (y tipo) una sola vez entre los gastos activos
         Index(INDICE_GASTO_DOCUMENTO_UNICO, "id_proveedor", "id_tipo_doc", "numero_documento", unique=True,
