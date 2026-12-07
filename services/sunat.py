@@ -53,14 +53,20 @@ def consultar_ruc(ruc: str) -> dict:
     except requests.exceptions.RequestException:
         raise ErrorConsultaRuc(503, "El servicio de consulta no está disponible temporalmente.") from None
 
+    if response.status_code == 404:
+        raise ErrorConsultaRuc(404, "RUC no encontrado en SUNAT.")
     if response.status_code != 200:
-        raise ErrorConsultaRuc(response.status_code, "Error al consultar SUNAT a través de ApiPeru.")
+        # Un 401/402/429 del proveedor es problema del servicio, no de la sesión de la usuaria: se informa como 502.
+        raise ErrorConsultaRuc(502, "El servicio de consulta de RUC no respondió correctamente. Intente más tarde.")
 
-    res_json = response.json()
-    if not res_json.get("success"):
+    try:
+        res_json = response.json()
+    except ValueError:
+        raise ErrorConsultaRuc(502, "El servicio de consulta de RUC respondió algo inesperado.") from None
+    if not isinstance(res_json, dict) or not res_json.get("success"):
         raise ErrorConsultaRuc(404, "RUC no encontrado en SUNAT.")
 
-    data = res_json.get("data", {})
+    data = res_json.get("data") or {}
     estado, condicion = data.get("estado"), data.get("condicion")
     if estado != ESTADO_CONTRIBUYENTE_ACTIVO:
         raise ErrorConsultaRuc(400, f"El RUC está {estado}. No se puede operar.")

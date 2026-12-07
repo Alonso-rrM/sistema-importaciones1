@@ -50,7 +50,7 @@ def get_current_user(request: Request, bearer: Optional[str] = Depends(oauth2_sc
         )
 
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"require": ["exp", "iat", "sub"]})
         username: str = payload.get("sub")
         if username is None:
             raise credenciales_exception
@@ -63,6 +63,13 @@ def get_current_user(request: Request, bearer: Optional[str] = Depends(oauth2_sc
     except InvalidTokenError:
         raise credenciales_exception
         
+    jti = payload.get("jti")
+    if jti and db.get(models.SesionRevocada, jti):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="La sesión fue cerrada. Inicie sesión nuevamente.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     user = db.query(models.Usuario).filter(models.Usuario.username == username).first()
     if user is None:
         raise credenciales_exception

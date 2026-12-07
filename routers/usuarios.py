@@ -49,6 +49,7 @@ def _rechazar_correo_repetido(db: Session, email: str, excepto_id: int | None = 
 def _asignar_clave(usuario: models.Usuario, clave: str) -> None:
     usuario.hashed_password = get_password_hash(clave)
     usuario.clave_cambiada_en = datetime.datetime.utcnow()
+    usuario.intentos_fallidos, usuario.bloqueado_hasta = 0, None   # restablecer la clave también desbloquea la cuenta
 
 
 @router.get("/usuarios/", response_model=List[schemas.UsuarioListado])

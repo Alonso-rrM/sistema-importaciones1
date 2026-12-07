@@ -1,4 +1,6 @@
 import os
+import uuid
+import warnings
 from datetime import datetime, timedelta, timezone
 from passlib.context import CryptContext
 import jwt
@@ -14,6 +16,15 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 SECRET_KEY = os.getenv("SECRET_KEY")
 if not SECRET_KEY:
     raise ValueError("La variable de entorno SECRET_KEY no está configurada. Verifica tu archivo .env")
+
+# Una clave corta, de ejemplo o adivinable permite falsificar sesiones. Se avisa (sin impedir el arranque, para no
+# romper instalaciones que ya funcionan) hasta que se cambie por una larga y aleatoria.
+if len(SECRET_KEY) < 32 or SECRET_KEY.startswith("cambie-esta-clave"):
+    warnings.warn(
+        "SECRET_KEY es débil (corta o de ejemplo). Cámbiela por 32+ caracteres aleatorios, "
+        "por ejemplo: python -c \"import secrets; print(secrets.token_urlsafe(48))\"  (cerrará las sesiones abiertas).",
+        stacklevel=1,
+    )
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))
@@ -46,7 +57,13 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
         expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
         
     # iat: momento de emisión. Permite invalidar las sesiones anteriores a un cambio de contraseña.
-    to_encode.update({"exp": expire, "iat": datetime.now(timezone.utc)})
+    # jti: identificador de esta sesión; «Salir» lo revoca (tabla sesiones_revocadas).
+    to_encode.update({"exp": expire, "iat": datetime.now(timezone.utc), "jti": uuid.uuid4().hex})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     
     return encoded_jwt
+
+
+# Bloqueo temporal de la cuenta tras contraseñas erróneas seguidas
+MAX_INTENTOS_FALLIDOS = 5
+MINUTOS_DE_BLOQUEO = 15

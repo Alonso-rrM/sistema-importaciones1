@@ -1241,6 +1241,49 @@ chk("X4", "Las respuestas de la API llevan cabeceras de seguridad y no se guarda
     and r_x6.headers.get("cache-control") == "no-store" and r_x6.headers.get("referrer-policy") == "no-referrer",
     str(dict(r_x6.headers)))
 
+# ==========================================
+# W) SESIONES: SALIR REVOCA EL TOKEN, BLOQUEO POR INTENTOS, TOKENS INCOMPLETOS
+# ==========================================
+print("\n=========== W) SESIONES Y BLOQUEO DE CUENTA ===========")
+limiter.enabled = False
+r_w0 = anon.post("/login", data={"username": "teso", "password": "Clave123!"}, headers={"X-Auth-Mode": "bearer"})
+tok_w = {"Authorization": "Bearer " + r_w0.json()["access_token"]}
+antes_w = c.get("/me", headers=tok_w).status_code
+c.post("/logout", headers=tok_w)
+despues_w = c.get("/me", headers=tok_w)
+chk("W1", "Salir revoca el token: copiado y reusado después, ya no vale (401)", antes_w == 200 and despues_w.status_code == 401 and "cerrada" in det(despues_w), f"{antes_w} -> {despues_w.status_code} {det(despues_w)}")
+
+sin_iat = _jwt.encode({"sub": "teso", "exp": datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)}, _SK, algorithm=_ALG)
+r_w2 = c.get("/me", headers={"Authorization": "Bearer " + sin_iat})
+chk("W2", "Un token sin fecha de emisión se rechaza (401)", r_w2.status_code == 401, f"{r_w2.status_code}")
+
+malos = [anon.post("/login", data={"username": "teso2", "password": "incorrecta"}).status_code for _ in range(5)]
+r_w3 = anon.post("/login", data={"username": "teso2", "password": "ClaveSegura123"}, headers={"X-Auth-Mode": "bearer"})
+chk("W3", "Tras 5 contraseñas erróneas seguidas la cuenta se bloquea (429), aun con la contraseña correcta", malos == [401] * 5 and r_w3.status_code == 429 and "bloqueada" in det(r_w3), f"{malos} -> {r_w3.status_code} {det(r_w3)}")
+
+id_teso2 = db.query(models.Usuario).filter_by(username="teso2").first().id_usuario
+r_w4a = c.put(f"/usuarios/{id_teso2}/clave", json={"password": "Otra-Clave-77"}, headers=H["admin"])
+r_w4b = anon.post("/login", data={"username": "teso2", "password": "Otra-Clave-77"}, headers={"X-Auth-Mode": "bearer"})
+chk("W4", "El Administrador desbloquea la cuenta restableciendo la contraseña", r_w4a.status_code == 200 and r_w4b.status_code == 200, f"{r_w4a.status_code} {det(r_w4a)} / {r_w4b.status_code}")
+
+from services.sunat import consultar_ruc, ErrorConsultaRuc
+import requests as _rq
+class _Resp:
+    def __init__(self, codigo, cuerpo=None, json_ok=True): self.status_code, self._c, self._ok = codigo, cuerpo, json_ok
+    def json(self):
+        if not self._ok: raise ValueError("no es JSON")
+        return self._c
+def _consulta_con(resp):
+    original = _rq.get; os.environ["SUNAT_API_TOKEN"] = "x"; _rq.get = lambda *a, **k: resp
+    try: consultar_ruc("20100070970")
+    except ErrorConsultaRuc as e: return e.status_code
+    finally: _rq.get = original
+    return None
+codigos_w = (_consulta_con(_Resp(401)), _consulta_con(_Resp(200, json_ok=False)), _consulta_con(_Resp(200, {"success": True, "data": None})))
+chk("W5", "Consulta de RUC: un 401 del proveedor o una respuesta ilegible se informan como 502 (no cierran la sesión); datos vacíos no rompen",
+    codigos_w[0] == 502 and codigos_w[1] == 502 and codigos_w[2] == 400, f"{codigos_w}")
+limiter.enabled = True
+
 fallas = [x for x in R if not x[2]]
 print(f"\nRESUMEN TOTAL: {len(R)-len(fallas)}/{len(R)} pruebas pasan." + (" Fallan: " + ", ".join(x[0] for x in fallas) if fallas else ""))
 

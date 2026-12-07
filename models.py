@@ -308,9 +308,18 @@ class Usuario(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     # Último cambio de contraseña (UTC): las sesiones emitidas antes dejan de valer (dependencies.get_current_user)
     clave_cambiada_en = Column(DateTime, nullable=True)
+    # Bloqueo temporal por contraseñas erróneas seguidas (UTC). Se limpia al entrar bien o al restablecer la clave.
+    intentos_fallidos = Column(Integer, nullable=False, default=0, server_default="0")
+    bloqueado_hasta = Column(DateTime, nullable=True)
 
     rol = relationship("CatRol", back_populates="usuarios")
     audit_logs = relationship("AuditLog", back_populates="usuario", passive_deletes="all")
+
+class SesionRevocada(Base):
+    """Sesiones cerradas con «Salir»: su token (jti) ya no vale aunque no haya vencido."""
+    __tablename__ = "sesiones_revocadas"
+    jti = Column(String(64), primary_key=True)
+    expira_en = Column(DateTime, nullable=False, index=True)  # pasada esta hora el token venció solo: la fila se puede borrar
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
