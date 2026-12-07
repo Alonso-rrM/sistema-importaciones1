@@ -22,7 +22,8 @@ function fechasDelRango(rango) {
 /** Parámetros comunes del tablero y de la sábana de liquidaciones. */
 function parametrosReporte(rango, idImportador, tcRef) {
   const { fecha_inicio, fecha_fin } = fechasDelRango(rango);
-  const params = { tipo_cambio_referencial: parseFloat(tcRef) || 3.80 };
+  // El tipo de cambio viaja como TEXTO (regla 14); si lo digitado no es un número válido, se usa el referencial de siempre.
+  const params = { tipo_cambio_referencial: /^\d+(\.\d{1,4})?$/.test(String(tcRef).trim()) && Number(tcRef) > 0 ? String(tcRef).trim() : '3.80' };
   if (fecha_inicio) params.fecha_inicio = fecha_inicio;
   if (fecha_fin) params.fecha_fin = fecha_fin;
   if (idImportador) params.id_importador = idImportador;
@@ -47,7 +48,7 @@ const Reportes = () => {
   const { datos: opcionesImportadores } = useConsulta(consultarImportadores, { inicial: [] });
 
   const consultarCockpit = useCallback(
-    () => api.get('/reportes/analytics-cockpit', { params: parametrosReporte(rangoTemporal, importadorFiltro, tcRef) })
+    (signal) => api.get('/reportes/analytics-cockpit', { params: parametrosReporte(rangoTemporal, importadorFiltro, tcRef), signal })
       .then((res) => res.data),
     [rangoTemporal, importadorFiltro, tcRef],
   );

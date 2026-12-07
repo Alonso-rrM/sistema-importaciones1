@@ -44,8 +44,9 @@ const Pagos = () => {
   const [filtro, setFiltro] = useState(FILTRO_PENDIENTES);
   const [pagina, setPagina] = useState(1);
   const [limite, setLimite] = useState(20);
-  const consultarGastos = useCallback(() => api.get('/gastos/', {
+  const consultarGastos = useCallback((signal) => api.get('/gastos/', {
     params: { page: pagina, limit: limite, estado_pago: filtro || undefined, search: busquedaDiferida.trim() || undefined },
+    signal,
   }).then((r) => r.data), [pagina, limite, filtro, busquedaDiferida]);
   const { datos: paginaGastos, cargando, recargar } = useConsulta(consultarGastos, {
     alFallar: (error) => avisoDeCarga(avisar, 'las obligaciones')(error),

@@ -170,7 +170,7 @@ const Logistica = () => {
   }), [debouncedSearch, estadoLevanteFiltro, statusLlegadaFiltro, importadorFiltro, tipoValorFiltro]);
 
   const consultarMaestros = useCallback(
-    () => api.get('/maestros/', { params: { ...parametrosFiltro, page, limit } }).then((r) => r.data),
+    (signal) => api.get('/maestros/', { params: { ...parametrosFiltro, page, limit }, signal }).then((r) => r.data),
     [parametrosFiltro, page, limit],
   );
   const { datos: paginaMaestros, recargar } = useConsulta(consultarMaestros, {

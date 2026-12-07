@@ -92,7 +92,7 @@ const Dams = () => {
     return map;
   }, [maestros]);
 
-  const consultarDams = useCallback(() => {
+  const consultarDams = useCallback((signal) => {
     const aforoBool = aforoFiltro === 'REALIZADO' ? true : aforoFiltro === 'PENDIENTE' ? false : undefined;
     return api.get('/dams/', {
       params: {
@@ -102,7 +102,8 @@ const Dams = () => {
         canal_control: canalFiltro || undefined,
         aforo_realizado: aforoBool,
         tipo_valor: tipoValorFiltro || undefined
-      }
+      },
+      signal,
     }).then((r) => r.data);
   }, [debouncedSearch, page, limit, canalFiltro, aforoFiltro, tipoValorFiltro]);
   const { datos: paginaDams, recargar: recargarDams } = useConsulta(consultarDams, {
@@ -114,7 +115,7 @@ const Dams = () => {
   const cargarDams = () => recargarDams().catch((error) => avisoDeCarga(avisar, 'la lista de DAMs')(error));
 
   const consultarGastos = useCallback(
-    () => api.get('/gastos/', { params: { search: damGastos, limit: 100 } }).then((r) => r.data?.data || []),
+    (signal) => api.get('/gastos/', { params: { search: damGastos, limit: 100 }, signal }).then((r) => r.data?.data || []),
     [damGastos],
   );
   const { datos: gastosVinculados, cargando: isLoadingGastos, recargar: recargarGastos } = useConsulta(

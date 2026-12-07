@@ -146,6 +146,9 @@ Frontend (`frontend/src/`):
     `Dependencias` (`.github/workflows/dependencias.yml`) corre `pip-audit` y `npm audit` cada lunes; si falla, se actualiza
     la dependencia (`npm audit fix` o subir la versión fijada) y se corren todas las verificaciones. El CI también comprueba
     las migraciones (`alembic check` y bajar/subir la última).
+27. Frontend: las consultas de listas que cambian con filtros o búsqueda pasan la `signal` que recibe `consultar`
+    a axios (`api.get(url, { params, signal })`); así `useConsulta` cancela de verdad la petición anterior. El tipo de
+    cambio y todo monto viaja como TEXTO, nunca `parseFloat` (regla 14; `parseFloat` solo para MOSTRAR).
 
 ## 5. Estado del plan de mejora
 
@@ -184,8 +187,8 @@ Se trabaja punto por punto, en la rama `claude/exciting-einstein-sntfhn` (Pull R
   carga diferida) · 5 sesiones (Salir revoca el token, bloqueo por intentos, cliente SUNAT) · 6 respaldos (ACL, rotación
   con mínimo, `-CopiarA`; SIN probar en Windows todavía) · además, error de `key` duplicada en `Logistica.jsx`.
 - Hecho también: 7 dependencias (pyjwt, starlette, python-multipart y 12 paquetes npm actualizados) y CI con migraciones y auditoría semanal.
-- Pendiente: cobertura de pruebas y reglas `B`/`S` de ruff · frontend (cancelar peticiones con `AbortController`,
-  `parseFloat` en `Reportes.jsx`, pruebas por capas) · cerrar la ruta `autorizar-levante`/`aforo_realizado` que se salta la
+- Hecho también (solo en local, sin subir hasta terminar las pruebas de la usuaria): peticiones canceladas con `AbortController` y tipo de cambio de Reportes como texto.
+- Pendiente: cobertura de pruebas y reglas `B`/`S` de ruff · frontend (pruebas por capas) · cerrar la ruta `autorizar-levante`/`aforo_realizado` que se salta la
   máquina de estados (decisión de negocio) · registrar intentos de login fallidos en la bitácora.
 - Pendiente del lado de la usuaria: unir el PR nº 3; actualizar la PC del trabajo desde `main` (respaldo, migraciones
   `a8c2f5d7e913` y `d3f81a6b2c45`, cambiar `SECRET_KEY`); probar los scripts de respaldo; prueba con las compañeras en Chrome.

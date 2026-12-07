@@ -12,8 +12,9 @@ export default function useHistorialPagos(activo) {
   const [pagina, setPagina] = useState(1);
   const [limite, setLimite] = useState(20);
 
-  const consultar = useCallback(() => api.get('/pagos/', {
+  const consultar = useCallback((signal) => api.get('/pagos/', {
     params: { page: pagina, limit: limite, search: busquedaDiferida.trim() || undefined },
+    signal,
   }).then((r) => r.data), [pagina, limite, busquedaDiferida]);
 
   const { datos, cargando, recargar } = useConsulta(activo ? consultar : null, {
