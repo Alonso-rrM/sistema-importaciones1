@@ -172,6 +172,20 @@ Deuda conocida y aceptada por ahora:
   `exportar_sabana_liquidaciones` (reportes). Tienen poca cobertura de pruebas: antes de partirlas, agregar
   verificaciones de su salida.
 
+### Auditoría externa (`auditoria_sistema.md`): dónde vamos
+
+Se trabaja punto por punto, en la rama `claude/exciting-einstein-sntfhn` (Pull Request nº 3, pendiente de revisar y unir a `main`).
+- Hecho: 1 cifras correctas (excel, estado de cuenta, avance, fecha final) · 2 integridad (bloqueos, índices únicos) ·
+  3 protecciones rápidas (carga masiva acotada, fecha de pago, cabeceras, `LimiteDeErrores`) · 4 rendimiento (índices,
+  carga diferida) · 5 sesiones (Salir revoca el token, bloqueo por intentos, cliente SUNAT) · 6 respaldos (ACL, rotación
+  con mínimo, `-CopiarA`; SIN probar en Windows todavía) · además, error de `key` duplicada en `Logistica.jsx`.
+- Pendiente: CI (`alembic check`, `pip-audit`, `npm audit`, cobertura) · frontend (cancelar peticiones con `AbortController`,
+  `parseFloat` en `Reportes.jsx`, pruebas por capas) · cerrar la ruta `autorizar-levante`/`aforo_realizado` que se salta la
+  máquina de estados (decisión de negocio) · registrar intentos de login fallidos en la bitácora.
+- Pendiente del lado de la usuaria: unir el PR nº 3; actualizar la PC del trabajo desde `main` (respaldo, migraciones
+  `a8c2f5d7e913` y `d3f81a6b2c45`, cambiar `SECRET_KEY`); probar los scripts de respaldo; prueba con las compañeras en Chrome.
+- Regla de React aprendida: dos hermanos NUNCA comparten `key`, aunque sean de distinto tipo (usar `avance-${id}`, `relaciones-${id}`).
+
 ## 6. Cómo verificar
 
 Backend (desde la raíz):
