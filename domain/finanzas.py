@@ -44,6 +44,13 @@ def total_amortizado(pagos, moneda_gasto: str) -> Decimal:
     return sum((amortizacion_de_pago(p, moneda_gasto) for p in pagos), Decimal("0.00"))
 
 
+def saldo_de_gasto(monto_original, pagos, moneda_gasto: str) -> Decimal:
+    """Saldo de un gasto en SU moneda: monto original menos lo amortizado por sus pagos (nunca negativo)."""
+    monto = Decimal(str(monto_original or "0")).quantize(CENTAVO, rounding=ROUND_HALF_UP)
+    saldo = monto - total_amortizado(pagos, moneda_gasto)
+    return saldo if saldo > Decimal("0.00") else Decimal("0.00")
+
+
 def dias_de_antiguedad(fecha_emision, creado, hoy) -> int:
     """
     Días que lleva una deuda desde la emisión del documento. Si no se indicó la fecha de emisión se usa la del

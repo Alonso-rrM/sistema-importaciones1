@@ -3,12 +3,12 @@ from decimal import Decimal
 import json
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy import func
 
 import models
-from domain.finanzas import amortizacion_de_pago
+from domain.finanzas import amortizacion_de_pago, saldo_de_gasto, total_amortizado
 from services.errores import error_interno, rechazar_si_invalido
 from domain.validaciones import normalizar_numero_dam
 import schemas
@@ -453,24 +453,17 @@ def estado_cuenta_factura(
         total_gastos_dam_pen = Decimal("0.00")
         total_pagado_dam_pen = Decimal("0.00")
 
-        # 1. Sumar gastos de la DAM
+        # Cada gasto se expresa en soles con el TC referencial (los de USD) y lo pagado se mide con la regla única
+        # (domain/finanzas.py): lo amortizado, en la moneda del gasto, se convierte igual que el gasto. Así el
+        # porcentaje coincide con el estado de cada gasto y no depende de la moneda en que se pagó.
         for gasto in dam.gastos:
-            if gasto.estado_registro == EstadoRegistro.ACTIVO:
-                monto_original = Decimal(str(gasto.monto_original)) if gasto.monto_original else Decimal("0.00")
-                if gasto.moneda == Moneda.USD:
-                    total_gastos_dam_pen += monto_original * tipo_cambio_referencial
-                else:
-                    total_gastos_dam_pen += monto_original
-
-        # 2. Sumar pagos de la DAM
-        for pago in dam.pagos:
-            if pago.estado_registro == EstadoRegistro.ACTIVO:
-                importe = Decimal(str(pago.importe)) if pago.importe else Decimal("0.00")
-                if pago.moneda == Moneda.USD:
-                    tc_pago = Decimal(str(pago.tipo_cambio)) if pago.tipo_cambio else Decimal("1.00")
-                    total_pagado_dam_pen += importe * tc_pago
-                elif pago.moneda == Moneda.PEN:
-                    total_pagado_dam_pen += importe
+            if gasto.estado_registro != EstadoRegistro.ACTIVO:
+                continue
+            factor = tipo_cambio_referencial if gasto.moneda == Moneda.USD else Decimal("1.00")
+            monto_original = Decimal(str(gasto.monto_original)) if gasto.monto_original else Decimal("0.00")
+            pagos_activos = [p for p in gasto.pagos if p.estado_registro == EstadoRegistro.ACTIVO and p.importe]
+            total_gastos_dam_pen += monto_original * factor
+            total_pagado_dam_pen += total_amortizado(pagos_activos, gasto.moneda) * factor
 
         saldo_pendiente_dam_pen = total_gastos_dam_pen - total_pagado_dam_pen
 
@@ -1023,7 +1016,7 @@ def kpi_gastos_maestro(
         ).filter(
             models.RegistroGasto.id_dam.in_(dam_ids),
             models.RegistroGasto.estado_registro == EstadoRegistro.ACTIVO
-        ).all()
+        ).options(selectinload(models.RegistroGasto.pagos)).all()
 
     # 3. Obtener Catálogo Completo de Conceptos Fijos Activos
     conceptos_fijos = db.query(models.CatConceptoPago).filter(
@@ -1031,6 +1024,24 @@ def kpi_gastos_maestro(
         models.CatConceptoPago.estado_registro == EstadoRegistro.ACTIVO
     ).all()
     
+    def saldos_por_moneda(gastos_pendientes) -> dict:
+        """Saldo pendiente real (monto menos lo amortizado) de los gastos, SIN mezclar dólares con soles."""
+        saldos: dict = {}
+        for g in gastos_pendientes:
+            pagos_activos = [p for p in g.pagos if p.estado_registro == EstadoRegistro.ACTIVO and p.importe]
+            saldo = saldo_de_gasto(g.monto_original, pagos_activos, g.moneda)
+            saldos[g.moneda] = saldos.get(g.moneda, Decimal("0.00")) + saldo
+        return {moneda: float(valor) for moneda, valor in saldos.items() if valor > 0}
+
+    def datos_de_saldo(gastos_pendientes) -> dict:
+        saldos = saldos_por_moneda(gastos_pendientes)
+        unica = next(iter(saldos.items())) if len(saldos) == 1 else None
+        return {
+            "saldos_por_moneda": saldos,
+            "saldo_pendiente": unica[1] if unica else 0.0,   # solo con una moneda; con varias, ver saldos_por_moneda
+            "moneda": unica[0] if unica else None,
+        }
+
     # Función auxiliar para resolver colores dinámicos del semáforo
     def resolver_color(pct: int, total: int) -> str:
         if total == 0:
@@ -1049,15 +1060,19 @@ def kpi_gastos_maestro(
     fijos_pendientes = 0
     fijos_no_registrados = 0
     
+    gastos_por_concepto: dict = {}
+    for g in gastos:
+        gastos_por_concepto.setdefault(g.id_concepto, []).append(g)
+
     for concepto in conceptos_fijos:
-        gastos_concepto = [g for g in gastos if g.id_concepto == concepto.id_concepto]
+        gastos_concepto = gastos_por_concepto.get(concepto.id_concepto, [])
         if not gastos_concepto:
             fijos_no_registrados += 1
             fijos_checklist.append({
                 "nombre_concepto": concepto.nombre,
                 "concepto": concepto.nombre,
                 "estado": "NO_REGISTRADO",
-                "saldo_pendiente": 0.0
+                **datos_de_saldo([])
             })
         else:
             if all(g.estado_pago == EstadoPago.PAGADO for g in gastos_concepto):
@@ -1066,17 +1081,15 @@ def kpi_gastos_maestro(
                     "nombre_concepto": concepto.nombre,
                     "concepto": concepto.nombre,
                     "estado": EstadoPago.PAGADO,
-                    "saldo_pendiente": 0.0
+                    **datos_de_saldo([])
                 })
             else:
                 fijos_pendientes += 1
-                # Calcular saldo pendiente estimado si existe
-                saldo_est = sum(float(g.monto_original) for g in gastos_concepto if g.estado_pago != EstadoPago.PAGADO)
                 fijos_checklist.append({
                     "nombre_concepto": concepto.nombre,
                     "concepto": concepto.nombre,
                     "estado": EstadoPago.PENDIENTE,
-                    "saldo_pendiente": saldo_est
+                    **datos_de_saldo([g for g in gastos_concepto if g.estado_pago != EstadoPago.PAGADO])
                 })
                 
     fijos_pct = int((fijos_pagados / fijos_total) * 100) if fijos_total > 0 else 100
@@ -1091,12 +1104,11 @@ def kpi_gastos_maestro(
         
         checklist = []
         for g in gastos_filtrados:
-            saldo_est = float(g.monto_original) if g.estado_pago != EstadoPago.PAGADO else 0.0
             checklist.append({
                 "nombre_concepto": g.concepto_rel.nombre,
                 "concepto": g.concepto_rel.nombre,
                 "estado": g.estado_pago,
-                "saldo_pendiente": saldo_est
+                **datos_de_saldo([] if g.estado_pago == EstadoPago.PAGADO else [g])
             })
             
         color_resuelto = resolver_color(pct, total)

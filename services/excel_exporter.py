@@ -6,7 +6,7 @@ from decimal import Decimal
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
-from domain.finanzas import dias_de_antiguedad
+from domain.finanzas import dias_de_antiguedad, saldo_de_gasto, total_amortizado
 from constantes import EstadoPago, EstadoRegistro, Moneda, TipoGasto, TipoValor
 
 # Generador de tickets correlativos únicos sin fecha para nombres de archivos
@@ -320,16 +320,11 @@ def generar_excel_gastos(gastos) -> tuple[io.BytesIO, str]:
         tipo_doc = g.tipo_doc_rel
 
         # Cálculo de amortizaciones activas
-        total_pagado = Decimal("0.00")
-        if g.pagos:
-            for p in g.pagos:
-                if p.estado_registro == EstadoRegistro.ACTIVO and p.importe:
-                    total_pagado += Decimal(str(p.importe))
-        
+        # Regla única (domain/finanzas.py): cada pago se convierte a la moneda del gasto y se redondea por separado
+        pagos_activos = [p for p in (g.pagos or []) if p.estado_registro == EstadoRegistro.ACTIVO and p.importe]
+        total_pagado = total_amortizado(pagos_activos, g.moneda)
         monto_orig = Decimal(str(g.monto_original)) if g.monto_original is not None else Decimal("0.00")
-        saldo = monto_orig - total_pagado
-        if saldo < Decimal("0.00"):
-            saldo = Decimal("0.00")
+        saldo = saldo_de_gasto(monto_orig, pagos_activos, g.moneda)
 
         # Antigüedad de la deuda: días desde la emisión del documento (o desde el registro si no se indicó)
         if g.estado_pago == EstadoPago.PAGADO:

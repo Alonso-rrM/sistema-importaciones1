@@ -85,3 +85,20 @@ test('eliminar un expediente exige un motivo', async ({ page }) => {
   expect(restantes).toEqual([]);
   expect(errores).toEqual([]);
 });
+
+test('abrir y cerrar ventanas del expediente no duplica el panel de gastos fijos', async ({ page }) => {
+  // Regresión: dos hermanos con la misma key hacían que cada re-render apilara otra copia de "Gastos Fijos (Despacho)".
+  const errores = vigilarErrores(page);
+  await iniciarSesion(page);
+  await crearExpedienteDePrueba(page, 'GF-E2E-LOG-KEY', '118-2026-10-000931');
+  await abrirExpediente(page, 'GF-E2E-LOG-KEY');
+
+  const panel = page.getByText('🎯');
+  await expect(panel).toHaveCount(1);
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole('button', { name: '+ DAM Rápida', exact: true }).click();
+    await page.keyboard.press('Escape');
+  }
+  await expect(panel).toHaveCount(1);
+  expect(errores).toEqual([]);
+});

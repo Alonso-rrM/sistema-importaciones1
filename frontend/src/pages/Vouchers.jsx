@@ -70,11 +70,11 @@ const Vouchers = () => {
   const opcionesImportadores = catalogos.importadores;
 
   // ----- Bandeja de vouchers -----
-  const consultarVouchers = useCallback(() => {
+  const consultarVouchers = useCallback((signal) => {
     const params = { page, limit, search: debouncedSearch.trim() || undefined };
     if (filtroSaldo === FILTRO_SALDO.CON_SALDO) params.saldo_mayor_cero = true;
     if (filtroSaldo === FILTRO_SALDO.AGOTADOS) params.saldo_cero = true;
-    return api.get('/vouchers/', { params }).then((r) => r.data);
+    return api.get('/vouchers/', { params, signal }).then((r) => r.data);
   }, [page, limit, debouncedSearch, filtroSaldo]);
   const { datos: paginaVouchers, cargando: isLoading, recargar } = useConsulta(consultarVouchers, {
     alFallar: () => avisar('No se pudo conectar con el servidor de vouchers.', 'error'),

@@ -93,10 +93,12 @@ def test_ruc_no_habido(cliente, monkeypatch):
     assert r.status_code == 400 and r.json()["detail"] == "El RUC tiene condición NO HABIDO."
 
 
-def test_error_http_del_proveedor_se_propaga(cliente, monkeypatch):
-    simular_apiperu(monkeypatch, status=429, cuerpo={})
-    r = cliente.get(f"/sunat/ruc/{RUC}")
-    assert r.status_code == 429 and "ApiPeru" in r.json()["detail"]
+def test_error_http_del_proveedor_se_informa_como_502(cliente, monkeypatch):
+    # Un 401/429 del proveedor no debe llegar tal cual: un 401 haría creer que la sesión de la usuaria venció.
+    for codigo in (401, 429, 500):
+        simular_apiperu(monkeypatch, status=codigo, cuerpo={})
+        r = cliente.get(f"/sunat/ruc/{RUC}")
+        assert r.status_code == 502 and "consulta de RUC" in r.json()["detail"]
 
 
 def test_servicio_caido_responde_503(cliente, monkeypatch):

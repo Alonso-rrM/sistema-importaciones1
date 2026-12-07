@@ -170,7 +170,7 @@ const Logistica = () => {
   }), [debouncedSearch, estadoLevanteFiltro, statusLlegadaFiltro, importadorFiltro, tipoValorFiltro]);
 
   const consultarMaestros = useCallback(
-    () => api.get('/maestros/', { params: { ...parametrosFiltro, page, limit } }).then((r) => r.data),
+    (signal) => api.get('/maestros/', { params: { ...parametrosFiltro, page, limit }, signal }).then((r) => r.data),
     [parametrosFiltro, page, limit],
   );
   const { datos: paginaMaestros, recargar } = useConsulta(consultarMaestros, {
@@ -412,7 +412,7 @@ const Logistica = () => {
                 <TermometroFinanciero estadoCuenta={relaciones.estadoCuenta} onVerLiquidacion={() => setModalAbierto(MODAL.LIQUIDACION)} />
               )}
 
-              {viewMode === 'MODIFICAR' && <AvancePagos key={selectedId} kpiGastos={relaciones.kpiGastos} />}
+              {viewMode === 'MODIFICAR' && <AvancePagos key={`avance-${selectedId}`} kpiGastos={relaciones.kpiGastos} />}
 
               <FormularioExpediente
                 formData={formData} handleFormChange={handleFormChange} isReadOnly={isReadOnly}
@@ -424,7 +424,7 @@ const Logistica = () => {
 
               {viewMode === 'MODIFICAR' && (
                 <RelacionesExpediente
-                  key={selectedId}
+                  key={`relaciones-${selectedId}`}
                   damsVinculadas={relaciones.damsVinculadas} gastosVinculados={relaciones.gastosVinculados}
                   isLoadingSub={isLoadingSub}
                   onNuevaDam={() => setModalAbierto(MODAL.NUEVA_DAM)} onNuevoGasto={() => setModalAbierto(MODAL.NUEVO_GASTO)}

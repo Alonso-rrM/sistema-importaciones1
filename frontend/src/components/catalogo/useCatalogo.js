@@ -38,6 +38,8 @@ export default function useCatalogo(definicion) {
   const [filtroExtra, setFiltroExtra] = useState('');
   const [formulario, setFormulario] = useState(() => formularioVacio(definicion));
   const [guardando, setGuardando] = useState(false);
+  // Falso hasta que llegue la primera respuesta del servidor: mientras tanto la ficha no muestra «sin selección».
+  const [cargado, setCargado] = useState(false);
 
   const obtener = useCallback(async () => {
     const mostrarInactivos = filtroEstado !== ESTADO_REGISTRO.ACTIVO;
@@ -63,8 +65,13 @@ export default function useCatalogo(definicion) {
         setRegistros(data);
         // Al abrir la pantalla se muestra el primer registro
         if (data.length > 0) setSeleccionId((actual) => actual ?? data[0][campoId]);
+        setCargado(true);
       })
-      .catch(() => vigente && avisar('No se pudo conectar con la base de datos.', 'error'));
+      .catch(() => {
+        if (!vigente) return;
+        setCargado(true);
+        avisar('No se pudo conectar con la base de datos.', 'error');
+      });
     return () => { vigente = false; };
   }, [obtener, campoId, avisar]);
 
@@ -205,7 +212,7 @@ export default function useCatalogo(definicion) {
   };
 
   return {
-    registros, filtrados, seleccionado, conteo, modo, formulario, guardando,
+    registros, filtrados, seleccionado, conteo, modo, formulario, guardando, cargado,
     busqueda, setBusqueda, filtroEstado, setFiltroEstado, filtroExtra, setFiltroExtra,
     seleccionar, nuevo, modificar, cancelar, cambiarCampo, guardar, desactivar, restaurar, eliminarDefinitivo,
   };

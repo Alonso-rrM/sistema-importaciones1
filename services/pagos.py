@@ -146,6 +146,38 @@ def _bloquear_gasto(db: Session, id_gasto: int) -> models.RegistroGasto:
     return gasto
 
 
+def bloquear_gasto_para_modificar(db: Session, id_gasto: int) -> models.RegistroGasto:
+    """
+    Bloquea la fila del gasto para editarlo, borrarlo o anular uno de sus pagos (a diferencia de _bloquear_gasto,
+    no rechaza un gasto ya PAGADO). Si otra persona lo está usando, espera hasta LOCK_TIMEOUT_PAGOS.
+    Orden de bloqueos en todo el sistema (evita interbloqueos): primero el gasto, después el voucher.
+    """
+    aplicar_lock_timeout(db)
+    try:
+        gasto = (db.query(models.RegistroGasto).filter(models.RegistroGasto.id_gasto == id_gasto)
+                 .with_for_update().populate_existing().first())
+    except OperationalError:
+        db.rollback()
+        raise ErrorDeNegocio(409, "El gasto está siendo modificado por otro usuario y no se liberó a tiempo. Intente nuevamente.") from None
+    if not gasto:
+        raise ErrorDeNegocio(404, "Gasto no encontrado")
+    return gasto
+
+
+def bloquear_voucher_para_modificar(db: Session, id_voucher: int) -> models.VoucherBancario:
+    """Bloquea la fila del voucher para editarlo, borrarlo o devolverle saldo (espera como el gasto)."""
+    aplicar_lock_timeout(db)
+    try:
+        voucher = (db.query(models.VoucherBancario).filter(models.VoucherBancario.id_voucher == id_voucher)
+                   .with_for_update().populate_existing().first())
+    except OperationalError:
+        db.rollback()
+        raise ErrorDeNegocio(409, "El voucher está siendo usado por otro usuario y no se liberó a tiempo. Intente nuevamente.") from None
+    if not voucher:
+        raise ErrorDeNegocio(404, "Voucher no encontrado")
+    return voucher
+
+
 def _importador_del_gasto(gasto: models.RegistroGasto) -> int:
     id_importador = gasto.dam.maestro.id_importador if (gasto.dam and gasto.dam.maestro) else None
     if id_importador is None:
@@ -246,6 +278,8 @@ def registrar_pago(db: Session, pago: schemas.RegistroPagoCreate, ctx: ContextoP
 
     # 3. Tipo de cambio
     fecha_pago = pago.fecha_pago or date.today()
+    if fecha_pago > date.today():
+        raise ErrorDeNegocio(400, "La fecha de pago no puede ser futura.")
     tc = _tipo_cambio_aplicado(db, pago, gasto, voucher, fecha_pago)
 
     # 4. Débito del voucher (en memoria: solo se guarda si todo lo demás es válido)
@@ -390,6 +424,17 @@ def anular_pago(db: Session, id_pago: int, motivo: str, usuario) -> dict:
     if not pago:
         raise ErrorDeNegocio(404, "Pago no encontrado")
     _validar_permiso_anulacion(pago, usuario)
+
+    # Bloqueos en el mismo orden que al registrar un pago (gasto y luego voucher): así, anular y pagar a la vez
+    # sobre el mismo gasto o voucher no pierden saldo ni se bloquean entre sí.
+    if pago.id_gasto:
+        bloquear_gasto_para_modificar(db, pago.id_gasto)
+    if pago.voucher_id:
+        bloquear_voucher_para_modificar(db, pago.voucher_id)
+    # Con los bloqueos ya tomados se vuelve a leer el pago: otra persona pudo anularlo mientras se esperaba
+    pago = db.query(models.RegistroPago).filter(models.RegistroPago.id_pago == id_pago).populate_existing().first()
+    if not pago:
+        raise ErrorDeNegocio(404, "Pago no encontrado (ya fue anulado por otra persona).")
 
     id_gasto = pago.id_gasto
     era_ajuste = pago.es_ajuste_sistema

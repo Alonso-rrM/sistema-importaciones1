@@ -3,7 +3,7 @@
  * concepto por concepto. La etapa elegida y el detalle abierto son estado propio del componente.
  */
 import { useState } from 'react';
-import { ESTADO_PAGO, TIPO_GASTO } from '../../constants';
+import { ESTADO_PAGO, MONEDA, TIPO_GASTO } from '../../constants';
 
 const KPI_KEYS = [TIPO_GASTO.FIJO_DESPACHO, TIPO_GASTO.POST_LEVANTE, TIPO_GASTO.EXTRAORDINARIO, 'GLOBAL'];
 
@@ -223,11 +223,11 @@ export default function AvancePagos({ kpiGastos }) {
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-900/60 text-amber-300 border border-amber-700/60 font-bold block">
                             PENDIENTE
                           </span>
-                          {item.saldo_pendiente > 0 && (
-                            <span className="text-[9px] text-amber-400/90 block mt-0.5">
-                              S/ {Number(item.saldo_pendiente).toFixed(2)}
+                          {Object.entries(item.saldos_por_moneda || {}).map(([moneda, saldo]) => (
+                            <span key={moneda} className="text-[9px] text-amber-400/90 block mt-0.5">
+                              {moneda === MONEDA.PEN ? 'S/' : '$'} {Number(saldo).toFixed(2)}
                             </span>
-                          )}
+                          ))}
                         </div>
                       )}
                       {isNoRegistrado && (

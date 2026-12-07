@@ -56,7 +56,7 @@ Archivos clave:
   panel `frontend/src/pages/agentes/RucsDeLaAgencia.jsx`. `utils/proveedores.js` ordena primero los RUC de la
   agencia del expediente al registrar un gasto.
 - Sesiones: el token lleva `iat`; `dependencies.get_current_user` rechaza los emitidos antes de
-  `Usuario.clave_cambiada_en` (cambiar una contraseña cierra las sesiones anteriores). El usuario, su rol y si
+  `Usuario.clave_cambiada_en` (cambiar una contraseña cierra las sesiones anteriores; «Salir» revoca el token, regla 25). El usuario, su rol y si
   está activo se leen de la base en cada petición: desactivar o cambiar el rol rige de inmediato.
 
 Frontend (`frontend/src/`):
@@ -123,6 +123,33 @@ Frontend (`frontend/src/`):
     en NULL (pasó con un proveedor borrado definitivamente: sus gastos quedaron sin proveedor).
 20. Si falla la carga de una lista, la pantalla lo avisa con `avisoDeCarga` (`context/interaccion.js`); nunca
     mostrar una lista vacía en silencio.
+21. Para editar, borrar o anular algo que mueve dinero se bloquea la fila con `bloquear_gasto_para_modificar` /
+    `bloquear_voucher_para_modificar` (`services/pagos.py`). Orden fijo en todo el sistema: PRIMERO el gasto, DESPUÉS el voucher
+    (así no hay interbloqueos). Las rutas que bloquean y esperan son `def`, no `async def` (no congelan a las demás usuarias).
+22. Los duplicados los impide también la BASE: índices únicos parciales `uq_voucher_banco_operacion_activo` y
+    `uq_gasto_documento_activo` (migración `a8c2f5d7e913`). La revisión previa de la aplicación da el aviso normal; si dos
+    personas guardan a la vez, `_confirmar_cambios` (`routers/finanzas.py`) traduce el rechazo de la base al mismo aviso.
+    Si cambias la regla de duplicados, cámbiala en el índice (modelo y migración) y en la revisión previa.
+23. Lo que sube la usuaria se acota: la carga masiva (`_leer_excel_seguro` en `routers/catalogos.py`) solo admite `.xlsx` de
+    hasta 5 MB y 5,000 filas y no muestra errores internos. Un pago no puede llevar fecha futura. `main.py` pone cabeceras
+    de seguridad y `Cache-Control: no-store` a la API (la CSP y HTTPS van en el servidor web). El frontend envuelve cada
+    pantalla en `components/LimiteDeErrores.jsx` para que un fallo de dibujo no deje la página en blanco.
+
+24. Rendimiento: cada pantalla hace un número FIJO de consultas (no una por fila): al listar, cargar las relaciones con
+    `joinedload`/`selectinload`. Toda clave foránea que se filtra lleva índice (modelo y migración). En el frontend, cada
+    página se carga con `lazy()` en `src/pantallas.js`, que además las descarga en segundo plano tras entrar (`precargarPantallas`);
+    el aviso «Cargando...» solo aparece si una pantalla tarda más de 300 ms.
+25. Sesiones: cada token lleva `jti`; `POST /logout` lo guarda en `sesiones_revocadas` y deja de valer al instante.
+    5 contraseñas erróneas seguidas bloquean la cuenta 15 minutos (`routers/auth.py`, con la fila del usuario bloqueada para contar también las ráfagas); el Administrador la desbloquea
+    restableciendo la contraseña. `SECRET_KEY` debe tener 32+ caracteres (`security.py` avisa si es débil, sin impedir el arranque).
+    Un error del proveedor de RUC se informa como 502 (un 401 haría creer que la sesión venció).
+26. Dependencias: `requirements.txt` y `package-lock.json` se mantienen sin vulnerabilidades conocidas. El flujo
+    `Dependencias` (`.github/workflows/dependencias.yml`) corre `pip-audit` y `npm audit` cada lunes; si falla, se actualiza
+    la dependencia (`npm audit fix` o subir la versión fijada) y se corren todas las verificaciones. El CI también comprueba
+    las migraciones (`alembic check` y bajar/subir la última).
+27. Frontend: las consultas de listas que cambian con filtros o búsqueda pasan la `signal` que recibe `consultar`
+    a axios (`api.get(url, { params, signal })`); así `useConsulta` cancela de verdad la petición anterior. El tipo de
+    cambio y todo monto viaja como TEXTO, nunca `parseFloat` (regla 14; `parseFloat` solo para MOSTRAR).
 
 ## 5. Estado del plan de mejora
 
@@ -152,6 +179,21 @@ Deuda conocida y aceptada por ahora:
   `obtener_datos_liquidacion_contenedor` y `kpi_gastos_maestro` (operaciones), `obtener_analytics_cockpit` y
   `exportar_sabana_liquidaciones` (reportes). Tienen poca cobertura de pruebas: antes de partirlas, agregar
   verificaciones de su salida.
+
+### Auditoría externa (`auditoria_sistema.md`): dónde vamos
+
+Se trabaja punto por punto, en la rama `claude/exciting-einstein-sntfhn` (Pull Request nº 3, pendiente de revisar y unir a `main`).
+- Hecho: 1 cifras correctas (excel, estado de cuenta, avance, fecha final) · 2 integridad (bloqueos, índices únicos) ·
+  3 protecciones rápidas (carga masiva acotada, fecha de pago, cabeceras, `LimiteDeErrores`) · 4 rendimiento (índices,
+  carga diferida) · 5 sesiones (Salir revoca el token, bloqueo por intentos, cliente SUNAT) · 6 respaldos (ACL, rotación
+  con mínimo, `-CopiarA`; SIN probar en Windows todavía) · además, error de `key` duplicada en `Logistica.jsx`.
+- Hecho también: 7 dependencias (pyjwt, starlette, python-multipart y 12 paquetes npm actualizados) y CI con migraciones y auditoría semanal.
+- Hecho también (solo en local, sin subir hasta terminar las pruebas de la usuaria): peticiones canceladas con `AbortController` y tipo de cambio de Reportes como texto.
+- Pendiente: cobertura de pruebas y reglas `B`/`S` de ruff · frontend (pruebas por capas) · cerrar la ruta `autorizar-levante`/`aforo_realizado` que se salta la
+  máquina de estados (decisión de negocio) · registrar intentos de login fallidos en la bitácora.
+- Pendiente del lado de la usuaria: unir el PR nº 3; actualizar la PC del trabajo desde `main` (respaldo, migraciones
+  `a8c2f5d7e913` y `d3f81a6b2c45`, cambiar `SECRET_KEY`); probar los scripts de respaldo; prueba con las compañeras en Chrome.
+- Regla de React aprendida: dos hermanos NUNCA comparten `key`, aunque sean de distinto tipo (usar `avance-${id}`, `relaciones-${id}`).
 
 ## 6. Cómo verificar
 

@@ -5,6 +5,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy import Date, cast, func
 
@@ -13,7 +14,7 @@ from services.errores import error_interno, rechazar_si_invalido
 from domain.validaciones import limpiar_texto, normalizar_cda, normalizar_comprobante
 import schemas
 from dependencies import get_db, get_current_user, RoleChecker
-from services.audit import registrar_auditoria, registrar_auditoria_sync
+from services.audit import registrar_auditoria_sync
 from services.state_machine import evaluar_gatillos_gastos_dam
 from services.excel_exporter import generar_excel_gastos
 import services.pagos as servicio_pagos
@@ -49,6 +50,34 @@ def validar_voucher_unico(db: Session, banco_id: int, numero_operacion: str, exc
         q = q.filter(models.VoucherBancario.id_voucher != excluir_id)
     if q.first():
         raise HTTPException(status_code=400, detail=f"Duplicidad detectada: ya existe un voucher con el N° de operación '{numero_operacion}' en este banco.")
+
+
+_MENSAJE_DE_DUPLICADO = {
+    models.INDICE_VOUCHER_UNICO: "Duplicidad detectada: ya existe un voucher con ese N° de operación en este banco.",
+    models.INDICE_GASTO_DOCUMENTO_UNICO: "Duplicidad detectada: Ya existe un gasto registrado con ese documento para este proveedor.",
+}
+
+
+def _rechazo_por_duplicado(error: IntegrityError) -> Optional[HTTPException]:
+    """Respuesta clara si el error de la base fue por uno de los índices únicos anti-duplicados; si no, None."""
+    diagnostico = getattr(getattr(error, "orig", None), "diag", None)
+    mensaje = _MENSAJE_DE_DUPLICADO.get(getattr(diagnostico, "constraint_name", None))
+    return HTTPException(status_code=400, detail=mensaje) if mensaje else None
+
+
+def _confirmar_cambios(db: Session) -> None:
+    """
+    Guarda los cambios. Si la base rechaza un duplicado (dos personas guardaron lo mismo a la vez y la
+    revisión previa no alcanzó a verlo), responde con el mismo aviso claro de siempre en lugar de un error técnico.
+    """
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        rechazo = _rechazo_por_duplicado(error)
+        if rechazo:
+            raise rechazo from None
+        raise
 
 
 # ==========================================
@@ -109,7 +138,7 @@ def _rechazar_documento_repetido(db: Session, id_proveedor: int, id_tipo_doc: in
 
 
 @router.post("/gastos/", response_model=schemas.RegistroGasto)
-async def crear_gasto(
+def crear_gasto(
     request: Request,
     gasto: schemas.RegistroGastoCreate, 
     db: Session = Depends(get_db), 
@@ -138,7 +167,7 @@ async def crear_gasto(
         db.flush()
         
         # --- AUDITORÍA: Registro de Creación ---
-        await registrar_auditoria(
+        registrar_auditoria_sync(
             db=db,
             id_usuario=current_user.id_usuario,
             endpoint=request.url.path,
@@ -147,22 +176,27 @@ async def crear_gasto(
             ip_address=request.client.host if request.client else "IP Desconocida"
         )
         
-        db.commit()
+        _confirmar_cambios(db)
         db.refresh(nuevo_gasto)
         
         # Disparador Reactivo: Evaluar si el gasto activa Proforma u OMC
         evaluar_gatillos_gastos_dam(db, nuevo_gasto.id_dam)
         
         return nuevo_gasto
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError as e:
+        db.rollback()
+        raise _rechazo_por_duplicado(e) or error_interno("Error al crear gasto", e, 400)
     except Exception as e:
         db.rollback()
         raise error_interno("Error al crear gasto", e, 400)
 
 @router.put("/gastos/{id_gasto}", response_model=schemas.RegistroGasto)
 def actualizar_gasto(id_gasto: int, gasto_editado: schemas.RegistroGastoUpdate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES_Y_FINANZAS))):  # 1: Admin, 2: Logística, 3: Tesorería (solo observaciones)
-    db_gasto = db.query(models.RegistroGasto).filter(models.RegistroGasto.id_gasto == id_gasto).first()
-    if not db_gasto:
-        raise HTTPException(status_code=404, detail="Gasto no encontrado")
+    # Se bloquea la fila: si en ese momento se está registrando un pago, se espera y se revisa con el estado ya actualizado
+    db_gasto = servicio_pagos.bloquear_gasto_para_modificar(db, id_gasto)
 
     update_data = gasto_editado.model_dump(exclude_unset=True)
 
@@ -194,7 +228,7 @@ def actualizar_gasto(id_gasto: int, gasto_editado: schemas.RegistroGastoUpdate, 
             )
         if "observaciones" in update_data:
             db_gasto.observaciones = update_data["observaciones"]
-            db.commit()
+            _confirmar_cambios(db)
             db.refresh(db_gasto)
         return db_gasto
 
@@ -218,7 +252,7 @@ def actualizar_gasto(id_gasto: int, gasto_editado: schemas.RegistroGastoUpdate, 
     for key, value in update_data.items():
         setattr(db_gasto, key, value)
         
-    db.commit()
+    _confirmar_cambios(db)
     db.refresh(db_gasto)
     return db_gasto
 
@@ -512,9 +546,7 @@ def eliminar_gasto(
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES)) # 1: Admin, 2: Logística
 ):
-    gasto = db.query(models.RegistroGasto).filter(models.RegistroGasto.id_gasto == id_gasto).first()
-    if not gasto:
-        raise HTTPException(status_code=404, detail="Gasto no encontrado")
+    gasto = servicio_pagos.bloquear_gasto_para_modificar(db, id_gasto)
 
     if expediente_cerrado(gasto) and current_user.id_rol != Rol.SUPERADMIN:
         raise HTTPException(status_code=403, detail="Operación Denegada: El expediente se encuentra en ATENCIÓN TOTAL. Solicite desbloqueo al Administrador.")
@@ -547,6 +579,10 @@ def eliminar_gasto(
                 status_code=403,
                 detail="Segregación de funciones: solo el Administrador puede eliminar un gasto revirtiendo sus pagos. Solicite a Tesorería anular primero los pagos."
             )
+
+        # Los vouchers de esos pagos también se bloquean (siempre después del gasto), en orden fijo
+        for id_voucher in sorted({p.voucher_id for p in pagos_asociados if p.voucher_id}):
+            servicio_pagos.bloquear_voucher_para_modificar(db, id_voucher)
 
         # Reversión de pagos en cascada
         cols_respaldo_pago = {c.name for c in models.PagoEliminado.__table__.columns}
@@ -622,7 +658,7 @@ def crear_voucher(voucher: schemas.VoucherBancarioCreate, db: Session = Depends(
         fecha_transferencia=voucher.fecha_transferencia
     )
     db.add(nuevo_voucher)
-    db.commit()
+    _confirmar_cambios(db)
     db.refresh(nuevo_voucher)
     return nuevo_voucher
 
@@ -674,9 +710,7 @@ def actualizar_voucher(
     db: Session = Depends(get_db),
     current_user: models.Usuario = Depends(RoleChecker(ROLES_FINANZAS))  # 1: Admin, 3: Tesorería
 ):
-    voucher = db.query(models.VoucherBancario).filter(models.VoucherBancario.id_voucher == id_voucher).first()
-    if not voucher:
-        raise HTTPException(status_code=404, detail="Voucher no encontrado")
+    voucher = servicio_pagos.bloquear_voucher_para_modificar(db, id_voucher)
 
     update_data = voucher_editado.model_dump(exclude_unset=True)
     update_data.pop("saldo_disponible", None)  # El saldo solo lo mueve el motor de pagos
@@ -725,7 +759,7 @@ def actualizar_voucher(
             setattr(voucher, key, value)
 
     try:
-        db.commit()
+        _confirmar_cambios(db)
         db.refresh(voucher)
         return voucher
     except StaleDataError:
@@ -737,10 +771,8 @@ def actualizar_voucher(
 
 @router.delete("/vouchers/{id_voucher}")
 def eliminar_voucher(id_voucher: int, req: schemas.EliminacionRequest, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_FINANZAS))): # 1: Admin, 3: Tesorería
-    voucher = db.query(models.VoucherBancario).filter(models.VoucherBancario.id_voucher == id_voucher).first()
-    if not voucher:
-        raise HTTPException(status_code=404, detail="Voucher no encontrado")
-        
+    voucher = servicio_pagos.bloquear_voucher_para_modificar(db, id_voucher)
+
     if voucher.monto_total != voucher.saldo_disponible:
         raise HTTPException(status_code=400, detail="❌ Bloqueo: No se puede eliminar el voucher porque ya tiene pagos amarrados (saldo disponible menor al total).")
 
@@ -769,7 +801,7 @@ def eliminar_voucher(id_voucher: int, req: schemas.EliminacionRequest, db: Sessi
 # ==========================================
 
 @router.post("/pagos/", response_model=schemas.RegistroPago)
-async def registrar_pago(
+def registrar_pago(
     request: Request,
     pago: schemas.RegistroPagoCreate,
     db: Session = Depends(get_db),
@@ -806,6 +838,8 @@ def actualizar_pago(
     update_data = pago_editado.model_dump(exclude_unset=True)
     fecha_anterior = db_pago.fecha_pago
     if update_data.get("fecha_pago") is not None:
+        if update_data["fecha_pago"] > date.today():
+            raise HTTPException(status_code=400, detail="La fecha de pago no puede ser futura.")
         db_pago.fecha_pago = update_data["fecha_pago"]
         registrar_auditoria_sync(
             db=db,

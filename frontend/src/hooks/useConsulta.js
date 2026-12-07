@@ -9,6 +9,8 @@
  * - `recargar()` vuelve a consultar a pedido (por ejemplo, después de guardar) y devuelve los datos.
  * - Si `consultar` es null, no se consulta (útil para cargas condicionales, como una pestaña cerrada).
  * - Las respuestas que llegan tarde de una consulta anterior se descartan.
+ * - `consultar` recibe una `signal` (AbortController): si la pasa a axios (`api.get(url, { params, signal })`), la petición
+ *   anterior se CANCELA de verdad cuando cambian los filtros o se sale de la pantalla (no sigue cargando el servidor).
  */
 import { useCallback, useEffect, useState } from 'react';
 
@@ -18,14 +20,15 @@ export default function useConsulta(consultar, { inicial = null, alFallar } = {}
   useEffect(() => {
     if (!consultar) return undefined;
     let vigente = true;
-    consultar()
+    const controlador = new AbortController();
+    consultar(controlador.signal)
       .then((datos) => vigente && setEstado({ datos, error: null, de: consultar }))
       .catch((error) => {
         if (!vigente) return;
         setEstado((anterior) => ({ ...anterior, error, de: consultar }));
         alFallar?.(error);
       });
-    return () => { vigente = false; };
+    return () => { vigente = false; controlador.abort(); };
     // alFallar es solo un aviso: no debe provocar una nueva consulta
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [consultar]);

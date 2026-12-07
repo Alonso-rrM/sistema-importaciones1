@@ -43,7 +43,7 @@ if ($existe -match '1') { throw "La base '$BaseDestino' ya existe. Elija otro no
 & $psql -h $Servidor -p $Puerto -U $Usuario -d postgres -c "CREATE DATABASE $BaseDestino"
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear la base de destino.' }
 
-& $pgRestore -h $Servidor -p $Puerto -U $Usuario -d $BaseDestino --no-owner $Archivo
+& $pgRestore -h $Servidor -p $Puerto -U $Usuario -d $BaseDestino --no-owner -- $Archivo
 if ($LASTEXITCODE -ne 0) { Write-Warning 'pg_restore informo avisos o errores; revise la salida de arriba.' }
 
 Write-Host "Respaldo restaurado en la base '$BaseDestino'. Verifique: SELECT COUNT(*) FROM registro_gastos;"

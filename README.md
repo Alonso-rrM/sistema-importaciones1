@@ -100,16 +100,17 @@ El frontend llama a la API por `/api`, que Vite reenvía al puerto 8000 (`fronte
 ## Respaldos (Windows)
 
 El respaldo diario lo hace `scripts/respaldo_automatico.ps1` (solo lee la base; guarda un `.dump` con fecha y hora,
-lo verifica y borra los de más de 30 días). Se programa una sola vez, en PowerShell **como Administrador**:
+lo verifica y borra los de más de 30 días, pero siempre conserva los 7 más recientes). Se programa una sola vez, en PowerShell **como Administrador**:
 
 ```powershell
 .\scripts\programar_respaldo.ps1            # todos los días a las 21:00; guarda en C:\respaldos_importaciones\automaticos
 Start-ScheduledTask -TaskName 'Respaldo importaciones'   # prueba inmediata
 ```
 
-- Opciones: `-Hora 13:30`, `-Dias 60`, `-Carpeta D:\respaldos`, `-CarpetaPostgres 'C:\Program Files\PostgreSQL\18\bin'`.
+- Opciones: `-Hora 13:30`, `-Dias 60`, `-Carpeta D:\respaldos`, `-CopiarA E:\copia_respaldos` (copia verificada en otro disco, USB o carpeta de red), `-CarpetaPostgres 'C:\Program Files\PostgreSQL\18\bin'`.
 - Registro: `respaldo.log` dentro de la carpeta de respaldos. Si falla, la tarea queda marcada como fallida en el Programador de tareas.
-- Copie de vez en cuando esa carpeta a OTRO disco o a la nube: un respaldo en la misma PC no protege si se daña la PC.
+- La carpeta de respaldos queda con acceso solo para SYSTEM y Administradores (los respaldos contienen todos los datos del negocio).
+- Use `-CopiarA` o copie de vez en cuando esa carpeta a OTRO disco o a la nube: un respaldo en la misma PC no protege si se daña la PC.
 - **Probar que un respaldo sirve** (no toca la base real; crea una base nueva):
   `.\scripts\restaurar_respaldo.ps1 -Archivo <ruta.dump> -BaseDestino importaciones_restaurada`
 

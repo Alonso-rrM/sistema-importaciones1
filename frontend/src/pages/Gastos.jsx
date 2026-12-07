@@ -154,7 +154,7 @@ const Gastos = () => {
 
   // ----- Lista de gastos -----
   const consultarGastos = useCallback(
-    () => api.get('/gastos/', { params: { ...parametrosFiltro, page, limit } }).then((r) => r.data),
+    (signal) => api.get('/gastos/', { params: { ...parametrosFiltro, page, limit }, signal }).then((r) => r.data),
     [parametrosFiltro, page, limit],
   );
   const { datos: paginaGastos, cargando: isLoading, recargar } = useConsulta(consultarGastos, {

@@ -249,6 +249,8 @@ function Ficha({ definicion, c }) {
   const r = c.seleccionado;
 
   if (!r && c.modo !== MODO.NUEVO) {
+    // Aún llegando la lista: no se muestra «Ficha de…» con su botón, que aparecería un instante y desaparecería
+    if (!c.cargado) return <div className="flex-1" />;
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-12 text-center text-slate-500">
         <div className="w-16 h-16 rounded-2xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-3xl mb-4 shadow-inner">

@@ -110,3 +110,15 @@ def test_tramos_de_antiguedad():
                         (31, TramoAntiguedad.MAS_DE_30_DIAS), (400, TramoAntiguedad.MAS_DE_30_DIAS)]:
         assert tramo_de_antiguedad(dias) == tramo, dias
     assert _pytest is not None
+
+
+def test_saldo_de_gasto_convierte_cada_pago_a_la_moneda_del_gasto():
+    from types import SimpleNamespace
+    from domain.finanzas import saldo_de_gasto, total_amortizado
+    pago_pen = SimpleNamespace(importe=Decimal("375.00"), moneda="PEN", tipo_cambio=Decimal("3.75"), tipo_cambio_aplicado=Decimal("3.75"))
+    assert total_amortizado([pago_pen], "USD") == Decimal("100.00")
+    assert saldo_de_gasto("100", [pago_pen], "USD") == Decimal("0.00")
+    assert saldo_de_gasto("250.00", [pago_pen], "USD") == Decimal("150.00")
+    assert saldo_de_gasto("80", [pago_pen], "USD") == Decimal("0.00")        # nunca negativo
+    assert saldo_de_gasto("80", [], "USD") == Decimal("80.00")
+    assert saldo_de_gasto(None, [], "USD") == Decimal("0.00")
