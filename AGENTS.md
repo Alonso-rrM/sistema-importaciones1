@@ -77,14 +77,12 @@ Frontend (`frontend/src/`):
   `validarCorreo`, `validarClave`); devuelven `{ valor, error }`. `utils/confirmarCda.js`: aviso si el C.D.A. no es de la DAM.
 - `frontend/e2e/`: pruebas en navegador con Playwright (ver su `README.md`).
 
-## 3. Rama de trabajo (importante)
+## 3. Ramas
 
-- El trabajo de mejora vive en la rama **`claude/exciting-einstein-sntfhn`**, no en `main`.
-- `main` sigue en el commit `51aa1eb` (anterior al plan). Si analizas `main`, verás que "faltan" archivos
-  como `constantes.py`, `AGENTS.md`, `pyproject.toml`, `tests/test_*.py` o `scripts/verificar_valores.py`:
-  **no faltan, están en la rama.**
-- Antes de trabajar: `git fetch origin` y `git checkout claude/exciting-einstein-sntfhn` (o `git pull` si ya estás en ella).
-- **No vuelvas a crear** nada de lo listado en la sección 5 sobre `main`: duplicaría el trabajo y causaría conflictos.
+- `main` es la versión oficial: desde el Pull Request nº 1 contiene todo el plan de mejora (fases 0 a 6) y lo posterior.
+- Los cambios nuevos se hacen en una rama aparte y se unen a `main` con un Pull Request que debe pasar el CI.
+- Antes de trabajar: `git fetch origin` y `git checkout main && git pull`.
+- Las bases ya instaladas necesitan `alembic upgrade head` después de actualizar el código (haga antes un respaldo).
 
 ## 4. Reglas obligatorias al modificar código
 
