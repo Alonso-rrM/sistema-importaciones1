@@ -1142,6 +1142,72 @@ chk("Z4", "Reportes con fecha final = hoy incluyen lo registrado hoy (antes se e
     rg.status_code == 200 and total_deuda(rg) > 0 and total_deuda(rg_sin) == 0,
     f"hoy..hoy={rg.status_code} deuda={total_deuda(rg)} / rango vacío deuda={total_deuda(rg_sin)}")
 
+# ==========================================
+# Y) INTEGRIDAD: DUPLICADOS EN LA BASE Y BLOQUEOS AL ANULAR
+# ==========================================
+print("\n=========== Y) INTEGRIDAD: DUPLICADOS EN LA BASE Y BLOQUEOS ===========")
+import routers.finanzas as _rf
+m_y = mk_maestro("F-Y1"); d_y = mk_dam(m_y, "DAM-Y1")
+v_y1 = mk_voucher(50, "USD", num="OP-YD1")
+g_y1 = mk_gasto(d_y, c_otro.id_concepto, 10, "USD", doc_n="F009-95")
+# Se desactiva la revisión previa de la aplicación para imitar a dos personas guardando a la vez:
+# entonces es la propia base la que debe rechazar el duplicado, con el mismo aviso claro.
+_orig_voucher, _orig_gasto = _rf.validar_voucher_unico, _rf._rechazar_documento_repetido
+_rf.validar_voucher_unico = lambda *a, **k: None
+_rf._rechazar_documento_repetido = lambda *a, **k: None
+try:
+    r_y1 = c.post("/vouchers/", json={"banco_id": banco.id_banco, "id_importador": imp.id_importador, "numero_operacion": " op-yd1 ",
+                                       "monto_total": "50", "moneda": "USD", "fecha_transferencia": str(datetime.date.today())}, headers=H["teso"])
+    r_y2 = c.post("/gastos/", json={"id_dam": d_y, "id_concepto": c_otro.id_concepto, "id_proveedor": prov.id_proveedor, "id_tipo_doc": doc.id_tipo_doc,
+                                     "monto_original": "10", "moneda": "USD", "numero_documento": "F009-95"}, headers=H["logi"])
+finally:
+    _rf.validar_voucher_unico, _rf._rechazar_documento_repetido = _orig_voucher, _orig_gasto
+db.expire_all()
+n_vouchers_y = db.query(models.VoucherBancario).filter(models.VoucherBancario.banco_id == banco.id_banco,
+                                                       models.VoucherBancario.numero_operacion.ilike("%op-yd1%")).count()
+n_gastos_y = db.query(models.RegistroGasto).filter_by(id_dam=d_y, numero_documento="F009-00000095").count() + \
+             db.query(models.RegistroGasto).filter_by(id_dam=d_y, numero_documento="F009-95").count()
+chk("Y1", "Dos personas guardando a la vez no duplican un depósito ni una factura: la base rechaza el segundo con el aviso de duplicidad (índices únicos)",
+    r_y1.status_code == 400 and "Duplicidad" in det(r_y1) and r_y2.status_code == 400 and "Duplicidad" in det(r_y2)
+    and n_vouchers_y == 1 and n_gastos_y == 1,
+    f"voucher={r_y1.status_code} {det(r_y1)[:50]} gasto={r_y2.status_code} {det(r_y2)[:50]} vouchers={n_vouchers_y} gastos={n_gastos_y}")
+
+# Anular el mismo pago desde dos puestos a la vez: solo una anulación vale y el saldo del voucher se devuelve UNA vez
+g_y2 = mk_gasto(d_y, c_otro.id_concepto, 100, "USD", doc_n="F009-96")
+v_y2 = mk_voucher(500, "USD", num="OP-YD2")
+r_y3 = pagar2(g_y2, v_y2["id_voucher"], 100, "USD")
+id_pago_y = r_y3.json().get("id_pago")
+def anular_hilo(_):
+    cliente = TestClient(main.app)
+    return cliente.request("DELETE", f"/pagos/{id_pago_y}", json={"motivo": "Prueba Y2: anulación simultánea"}, headers=H["teso"]).status_code
+with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+    codigos_y = sorted(pool.map(anular_hilo, range(2)))
+db.expire_all()
+saldo_y = db.get(models.VoucherBancario, v_y2["id_voucher"]).saldo_disponible
+chk("Y2", "Anular el mismo pago desde dos puestos a la vez: una anulación vale (200), la otra se rechaza (404) y el voucher recupera su saldo una sola vez",
+    r_y3.status_code == 200 and codigos_y == [200, 404] and Decimal(str(saldo_y)) == Decimal("500.00")
+    and db.get(models.RegistroGasto, g_y2).estado_pago == "PENDIENTE",
+    f"pago={r_y3.status_code} anulaciones={codigos_y} saldo_voucher={saldo_y}")
+
+# Editar un gasto mientras se le registra un pago: la edición espera y ve el estado ya pagado (no lo deja editar el monto)
+g_y3 = mk_gasto(d_y, c_otro.id_concepto, 40, "USD", doc_n="F009-97")
+v_y3 = mk_voucher(100, "USD", num="OP-YD3")
+def pagar_y(_):
+    return TestClient(main.app).post("/pagos/", json={"id_gasto": g_y3, "voucher_id": v_y3["id_voucher"], "moneda": "USD", "importe": "40.00",
+                                                       "tipo_cambio": "1.00", "pago_moneda_cruzada": False}, headers=H["teso"]).status_code
+def editar_y(_):
+    return TestClient(main.app).put(f"/gastos/{g_y3}", json={"monto_original": "55.00"}, headers=H["logi"]).status_code
+with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+    f_pago, f_edit = pool.submit(pagar_y, 0), pool.submit(editar_y, 0)
+    cod_pago, cod_edit = f_pago.result(), f_edit.result()
+db.expire_all()
+gy3 = db.get(models.RegistroGasto, g_y3)
+coherente = (gy3.estado_pago == "PAGADO" and Decimal(str(gy3.monto_original)) == Decimal("40.00") and cod_edit in (403, 200)) \
+    or (Decimal(str(gy3.monto_original)) == Decimal("55.00") and gy3.estado_pago in ("PENDIENTE", "PARCIAL", "PAGADO"))
+chk("Y3", "Pago y edición del monto del mismo gasto a la vez: el resultado es coherente (o se rechaza la edición, o el pago se hizo sobre el monto nuevo), sin error 500",
+    cod_pago in (200, 400) and cod_edit in (200, 403) and coherente,
+    f"pago={cod_pago} edición={cod_edit} monto={gy3.monto_original} estado={gy3.estado_pago}")
+
 fallas = [x for x in R if not x[2]]
 print(f"\nRESUMEN TOTAL: {len(R)-len(fallas)}/{len(R)} pruebas pasan." + (" Fallan: " + ", ".join(x[0] for x in fallas) if fallas else ""))
 

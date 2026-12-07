@@ -1,6 +1,6 @@
 import datetime
 # Agregamos 'Boolean' a las importaciones para el ZAJUSTE
-from sqlalchemy import Column, Integer, String, Numeric, Date, ForeignKey, DateTime, Text, Boolean, JSON, Index
+from sqlalchemy import Column, Integer, String, Numeric, Date, ForeignKey, DateTime, Text, Boolean, JSON, Index, text
 from sqlalchemy import true as sa_true
 from sqlalchemy.orm import backref, relationship
 from database import Base
@@ -17,6 +17,13 @@ from constantes import (
     TipoGasto,
     TipoValor,
 )
+
+# Índices únicos parciales: la base impide por sí sola los duplicados que la aplicación también revisa
+# (la revisión de la aplicación sola no basta si dos personas guardan a la vez).
+INDICE_VOUCHER_UNICO = "uq_voucher_banco_operacion_activo"
+INDICE_GASTO_DOCUMENTO_UNICO = "uq_gasto_documento_activo"
+_SOLO_ACTIVOS = text(f"estado_registro = '{EstadoRegistro.ACTIVO}'")
+_GASTO_CON_DOCUMENTO = text(f"estado_registro = '{EstadoRegistro.ACTIVO}' AND numero_documento IS NOT NULL AND numero_documento <> ''")
 
 # --- 1. TABLAS CATÁLOGO ---
 
@@ -121,6 +128,11 @@ class VoucherBancario(Base):
 
     __table_args__ = (
         Index("idx_voucher_fecha_estado", "fecha_transferencia", "estado_registro"),
+        Index("idx_voucher_importador", "id_importador"),
+        Index("idx_voucher_banco", "banco_id"),
+        # Mismo depósito (banco + N° de operación, sin importar mayúsculas ni espacios) una sola vez entre los activos
+        Index(INDICE_VOUCHER_UNICO, "banco_id", text("upper(btrim(numero_operacion))"), unique=True,
+              postgresql_where=_SOLO_ACTIVOS),
     )
 
     version = Column(Integer, nullable=False, default=1)
@@ -175,6 +187,9 @@ class MaestroImportacion(Base):
 
 class DetalleDam(Base):
     __tablename__ = "detalle_dams"
+    __table_args__ = (
+        Index("idx_dam_maestro", "id_maestro"),
+    )
     id_dam = Column(Integer, primary_key=True, index=True)
     id_maestro = Column(Integer, ForeignKey("maestro_importaciones.id_maestro"), nullable=False)
     numero_de_dam = Column(String(100), unique=True, nullable=False)
@@ -198,6 +213,12 @@ class RegistroGasto(Base):
     __table_args__ = (
         Index("idx_gasto_emision_id", "fecha_emision", "id_gasto"),
         Index("idx_gasto_dam_created", "id_dam", "created_at"),
+        Index("idx_gasto_proveedor", "id_proveedor"),
+        Index("idx_gasto_concepto", "id_concepto"),
+        Index("idx_gasto_estado_pago", "estado_pago"),
+        # Un mismo comprobante del mismo proveedor (y tipo) una sola vez entre los gastos activos
+        Index(INDICE_GASTO_DOCUMENTO_UNICO, "id_proveedor", "id_tipo_doc", "numero_documento", unique=True,
+              postgresql_where=_GASTO_CON_DOCUMENTO),
     )
     id_gasto = Column(Integer, primary_key=True, index=True)
     id_dam = Column(Integer, ForeignKey("detalle_dams.id_dam"), nullable=False)
@@ -225,6 +246,10 @@ class RegistroPago(Base):
     __tablename__ = "registro_pagos"
     __table_args__ = (
         Index("idx_pago_fecha_id", "fecha_pago", "id_pago"),
+        Index("idx_pago_gasto", "id_gasto"),
+        Index("idx_pago_voucher", "voucher_id"),
+        Index("idx_pago_dam", "id_dam"),
+        Index("idx_pago_importador", "id_importador"),
     )
     id_pago = Column(Integer, primary_key=True, index=True)
     id_dam = Column(Integer, ForeignKey("detalle_dams.id_dam"), nullable=False)
@@ -284,6 +309,11 @@ class Usuario(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index("idx_audit_created", "created_at"),
+        Index("idx_audit_usuario", "id_usuario"),
+        Index("idx_audit_accion", "accion"),
+    )
     id_log = Column(Integer, primary_key=True, index=True)
     id_usuario = Column(Integer, ForeignKey("usuarios.id_usuario"), nullable=True) # Puede ser nulo para logins fallidos
     endpoint = Column(String(255), nullable=False)
