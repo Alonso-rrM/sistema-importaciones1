@@ -19,7 +19,7 @@ from services.state_machine import evaluar_gatillos_gastos_dam
 from services.excel_exporter import generar_excel_gastos
 import services.pagos as servicio_pagos
 from services.pagos import TC_MAXIMO, TC_MINIMO, ContextoPeticion, expediente_cerrado
-from domain.finanzas import calcular_amortizacion_cruzada
+from domain.finanzas import calcular_amortizacion_cruzada, tipo_cambio_efectivo
 from constantes import (
     AccionAuditoria,
     CategoriaProveedor,
@@ -345,9 +345,7 @@ def listar_gastos(
         for p in g.pagos:
             if p.estado_registro == EstadoRegistro.ACTIVO:
                 importe_db = Decimal(str(p.importe))
-                tc_db = Decimal(str(p.tipo_cambio_aplicado or p.tipo_cambio or "1.00"))
-                if tc_db <= Decimal("0.00"):
-                    tc_db = Decimal("1.00")
+                tc_db = tipo_cambio_efectivo(p.tipo_cambio_aplicado, p.tipo_cambio)
                 total_pagado += calcular_amortizacion_cruzada(importe_db, tc_db, g.moneda, p.moneda)
 
                 v_rel = p.voucher_rel
@@ -884,7 +882,7 @@ def obtener_pagos_de_voucher(
             id_concepto=p.id_concepto,
             moneda=p.moneda,
             importe=p.importe,
-            tipo_cambio=p.tipo_cambio,
+            tipo_cambio=tipo_cambio_efectivo(p.tipo_cambio_aplicado, p.tipo_cambio),
             estado_pago=p.estado_pago,
             fecha_pago=p.fecha_pago,
             id_importador=p.id_importador,
@@ -967,7 +965,7 @@ def listar_pagos(
             id_concepto=p.id_concepto,
             moneda=p.moneda,
             importe=p.importe,
-            tipo_cambio=p.tipo_cambio,
+            tipo_cambio=tipo_cambio_efectivo(p.tipo_cambio_aplicado, p.tipo_cambio),
             estado_pago=p.estado_pago,
             fecha_pago=p.fecha_pago,
             id_importador=p.id_importador,

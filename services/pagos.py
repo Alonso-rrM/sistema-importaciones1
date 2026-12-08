@@ -51,6 +51,12 @@ def _redondear(valor: Decimal) -> Decimal:
     return valor.quantize(CENTAVO, rounding=ROUND_HALF_UP)
 
 
+def _texto_tc(tc: Decimal) -> str:
+    """Formatea un tipo de cambio a 3 decimales (estándar SUNAT) o 4 solo si el cuarto dígito no es cero."""
+    cuatro = f"{tc.quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP):.4f}"
+    return cuatro[:-1] if cuatro.endswith("0") else cuatro
+
+
 # ==========================================
 # UTILIDADES COMPARTIDAS (también las usan otras rutas de finanzas)
 # ==========================================
@@ -91,12 +97,15 @@ def validar_tipo_cambio(db: Session, tc: Decimal, fecha: date):
         ref = Decimal(str(oficial.precio_venta))
         minimo = (ref * (Decimal("1") - MARGEN_TC_OFICIAL)).quantize(Decimal("0.0001"))
         maximo = (ref * (Decimal("1") + MARGEN_TC_OFICIAL)).quantize(Decimal("0.0001"))
-        origen = f"TC oficial SUNAT {ref} del {fecha}"
+        origen = f"TC oficial SUNAT {_texto_tc(ref)} del {fecha}"
     else:
         minimo, maximo = TC_MINIMO, TC_MAXIMO
         origen = "banda de control USD/PEN"
     if not (minimo <= tc <= maximo):
-        raise ErrorDeNegocio(400, f"Tipo de cambio {tc} fuera de rango. Según {origen}, debe estar entre {minimo} y {maximo}.")
+        raise ErrorDeNegocio(
+            400,
+            f"Tipo de cambio {_texto_tc(tc)} fuera de rango. Según {origen}, debe estar entre {_texto_tc(minimo)} y {_texto_tc(maximo)}.",
+        )
 
 
 # ==========================================
@@ -225,7 +234,7 @@ def _debito_del_voucher(pago: schemas.RegistroPagoCreate, voucher, tc: Decimal) 
     maximo = _redondear(teorico * (Decimal("1") + MARGEN_SPREAD_BANCARIO))
     if not (minimo <= real <= maximo):
         raise ErrorDeNegocio(400, (
-            f"Débito bancario inconsistente: para {pago.moneda} {pago.importe} al TC {tc} el débito en el voucher "
+            f"Débito bancario inconsistente: para {pago.moneda} {pago.importe} al TC {_texto_tc(tc)} el débito en el voucher "
             f"debe estar entre {voucher.moneda} {minimo} y {maximo}."
         ))
     return real, max(Decimal("0.00"), real - teorico)

@@ -122,3 +122,24 @@ def test_saldo_de_gasto_convierte_cada_pago_a_la_moneda_del_gasto():
     assert saldo_de_gasto("80", [pago_pen], "USD") == Decimal("0.00")        # nunca negativo
     assert saldo_de_gasto("80", [], "USD") == Decimal("80.00")
     assert saldo_de_gasto(None, [], "USD") == Decimal("0.00")
+
+
+def test_caso_real_tributos_usd_pagado_en_soles_con_tc_sunat_3_decimales():
+    """USD 12,566.00 convertido por Tesorería al TC SUNAT 3.477 = S/ 43,691.98 cierra el gasto a USD 0.00."""
+    from domain.finanzas import saldo_de_gasto
+    from services.pagos import _texto_tc, convertir_moneda
+
+    assert convertir_moneda(D("12566.00"), "USD", "PEN", D("3.477")) == D("43691.98")
+    assert amortizar(D("43691.98"), D("3.477"), "USD", "PEN") == D("12566.00")
+
+    pago_exacto = Pago(importe=D("43691.98"), moneda="PEN", tipo_cambio=D("3.4770"), tipo_cambio_aplicado=D("3.4770"))
+    assert saldo_de_gasto("12566.00", [pago_exacto], "USD") == D("0.00")
+
+    # Si se digita un TC distinto (3.478) con el mismo voucher de S/ 43,691.98, quedan USD 3.61 pendientes
+    pago_otro_tc = Pago(importe=D("43691.98"), moneda="PEN", tipo_cambio=D("3.4780"), tipo_cambio_aplicado=D("3.4780"))
+    assert amortizar(D("43691.98"), D("3.478"), "USD", "PEN") == D("12562.39")
+    assert saldo_de_gasto("12566.00", [pago_otro_tc], "USD") == D("3.61")
+
+    assert _texto_tc(D("3.4770")) == "3.477"
+    assert _texto_tc(D("3.7500")) == "3.750"
+    assert _texto_tc(D("3.7543")) == "3.7543"

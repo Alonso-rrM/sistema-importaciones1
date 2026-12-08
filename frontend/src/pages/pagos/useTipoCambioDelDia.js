@@ -9,9 +9,9 @@ export function hoyISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-// Número positivo con hasta 4 decimales (ej. 3.7520)
-const validarTc = (valor) => (/^\d{1,2}(\.\d{1,4})?$/.test(valor) && parseFloat(valor) > 0
-  ? null : 'Ingrese un número positivo con hasta 4 decimales (ej. 3.7520).');
+// Número positivo con hasta 3 decimales (ej. 3.477)
+const validarTc = (valor) => (/^\d{1,2}(\.\d{1,3})?$/.test(valor) && parseFloat(valor) > 0
+  ? null : 'Ingrese un número positivo con hasta 3 decimales (ej. 3.477).');
 
 export default function useTipoCambioDelDia() {
   const { avisar, pedirDatos } = useInteraccion();
@@ -25,10 +25,10 @@ export default function useTipoCambioDelDia() {
       mensaje: 'Copie los valores publicados por SUNAT para la fecha de hoy.',
       textoAceptar: 'Guardar tipo de cambio',
       campos: [
-        { nombre: 'venta', etiqueta: 'Precio de VENTA', placeholder: 'ej. 3.7520', modoEntrada: 'decimal',
-          valorInicial: tcOficial?.precio_venta ?? '', validar: validarTc },
-        { nombre: 'compra', etiqueta: 'Precio de COMPRA', placeholder: 'ej. 3.7450', modoEntrada: 'decimal',
-          valorInicial: tcOficial?.precio_compra ?? '', validar: validarTc },
+        { nombre: 'venta', etiqueta: 'Precio de VENTA', placeholder: 'ej. 3.477', modoEntrada: 'decimal',
+          valorInicial: tcOficial?.precio_venta ? parseFloat(tcOficial.precio_venta).toFixed(3) : '', validar: validarTc },
+        { nombre: 'compra', etiqueta: 'Precio de COMPRA', placeholder: 'ej. 3.470', modoEntrada: 'decimal',
+          valorInicial: tcOficial?.precio_compra ? parseFloat(tcOficial.precio_compra).toFixed(3) : '', validar: validarTc },
       ],
     });
     if (!datos) return;
@@ -42,6 +42,6 @@ export default function useTipoCambioDelDia() {
     }
   };
 
-  const tcSugerido = tcOficial?.precio_venta ? String(parseFloat(tcOficial.precio_venta)) : '3.75';
+  const tcSugerido = tcOficial?.precio_venta ? parseFloat(tcOficial.precio_venta).toFixed(3) : '3.750';
   return { tcOficial, tcSugerido, registrar };
 }

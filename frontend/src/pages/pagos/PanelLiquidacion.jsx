@@ -11,27 +11,30 @@ import useConsulta from '../../hooks/useConsulta';
 import { ESTILO_SELECT_MORADO as ESTILO_SELECT } from '../../components/estilosSelect';
 import { ESTADO_PAGO, MONEDA } from '../../constants';
 import { mensajeDeError, useInteraccion } from '../../context/interaccion';
+import { convertirMonedaExacta, restarMontosExactos } from '../../utils/moneda';
 import { validarMonto } from '../../utils/validaciones';
 import { nuevaClaveIdempotencia } from '../../utils/idempotencia';
 
 const hoy = () => new Date().toISOString().split('T')[0];
 
-function formularioInicial(gasto, tcSugerido) {
+function saldoTextoGasto(gasto) {
   const saldo = parseFloat(gasto?.saldo_pendiente ?? gasto?.monto_original ?? 0);
+  return saldo > 0 ? saldo.toFixed(2) : '0.00';
+}
+
+function formularioInicial(gasto, tcSugerido) {
   const moneda = gasto?.moneda || MONEDA.USD;
   return {
     voucher_id: null,
     fecha_pago: hoy(),
     moneda,
-    tipo_cambio: moneda === MONEDA.USD ? '1.00' : tcSugerido,
-    importe: saldo > 0 ? saldo.toFixed(2) : '0.00',
+    tipo_cambio: moneda === MONEDA.USD ? '1.000' : tcSugerido,
+    importe: saldoTextoGasto(gasto),
+    importe_manual: false,
     pago_moneda_cruzada: false,
     monto_moneda_origen: '',
   };
 }
-
-// Conversión estimada para la vista previa (el cálculo definitivo lo hace el servidor)
-const convertirMoneda = (monto, de, a, tc) => (de === a ? monto : (de === MONEDA.USD && a === MONEDA.PEN ? monto * tc : monto / tc));
 
 export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSugerido, esUsuarioOperaciones, onPagoRegistrado }) {
   const { avisar, confirmar } = useInteraccion();
@@ -57,29 +60,105 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
     { inicial: [], alFallar: (error) => console.error('Error al cargar vouchers:', error) },
   );
 
-  const handleLiquidarTotal = () => {
-    if (!selectedGasto) return;
-    const saldo = parseFloat(selectedGasto.saldo_pendiente ?? selectedGasto.monto_original);
-    setForm((prev) => ({ ...prev, importe: saldo.toFixed(2) }));
-  };
-
   // Cálculos dinámicos para KPIs
   const montoFacturado = parseFloat(selectedGasto?.monto_original || 0);
   const saldoPendiente = parseFloat(selectedGasto?.saldo_pendiente ?? selectedGasto?.monto_original ?? 0);
   const amortizadoAcumulado = Math.max(0, montoFacturado - saldoPendiente);
   const porcentajeAmortizado = montoFacturado > 0 ? Math.min(100, Math.round((amortizadoAcumulado / montoFacturado) * 100)) : 0;
 
-  // Cálculo en vivo de moneda cruzada: débito teórico en la MONEDA DEL VOUCHER (misma regla que el servidor)
-  const tcNum = parseFloat(form.tipo_cambio) || 1.0;
-  const importeNum = parseFloat(form.importe) || 0;
-  const montoOrigenNum = parseFloat(form.monto_moneda_origen) || 0;
+  // Cálculo exacto en vivo (mismo redondeo ROUND_HALF_UP que domain/finanzas.py y services/pagos.py)
+  const monedaGasto = selectedGasto?.moneda || form.moneda;
+  const simboloGasto = monedaGasto === MONEDA.PEN ? 'S/' : '$';
   const voucherSeleccionado = opcionesVouchers.find((op) => op.value === form.voucher_id)?.voucher || null;
   const monedaVoucher = voucherSeleccionado?.moneda || form.moneda;
-  const montoConvertido = convertirMoneda(importeNum, form.moneda, monedaVoucher, tcNum);
-  const diferenciaCambioCalculada = form.pago_moneda_cruzada ? Math.max(0, montoOrigenNum - montoConvertido) : 0;
   const simboloVoucher = monedaVoucher === MONEDA.PEN ? 'S/' : '$';
   // El TC solo interviene si alguna de las tres monedas (pago, gasto, voucher) difiere
-  const requiereTipoCambio = new Set([form.moneda, selectedGasto?.moneda || form.moneda, monedaVoucher]).size > 1;
+  const requiereTipoCambio = new Set([form.moneda, monedaGasto, monedaVoucher]).size > 1;
+  // El sobrecosto por spread bancario solo aplica cuando la moneda del pago difiere de la moneda del voucher
+  const permiteDiferenciaBancaria = Boolean(voucherSeleccionado) && form.moneda !== monedaVoucher;
+  const usaMonedaCruzada = permiteDiferenciaBancaria && form.pago_moneda_cruzada;
+
+  const saldoBaseTexto = saldoTextoGasto(selectedGasto);
+  const amortizaEnGastoTexto = convertirMonedaExacta(form.importe, form.moneda, monedaGasto, form.tipo_cambio);
+  const diferenciaSaldoTexto = restarMontosExactos(saldoBaseTexto, amortizaEnGastoTexto);
+  const diferenciaSaldoNum = parseFloat(diferenciaSaldoTexto);
+  const debitoTeoricoTexto = convertirMonedaExacta(form.importe, form.moneda, monedaVoucher, form.tipo_cambio);
+  const debitoRealValido = usaMonedaCruzada && /^\d+(\.\d+)?$/.test(String(form.monto_moneda_origen).trim());
+  const debitoEfectivoTexto = debitoRealValido ? parseFloat(form.monto_moneda_origen).toFixed(2) : debitoTeoricoTexto;
+  const diferenciaCambioCalculada = usaMonedaCruzada
+    ? Math.max(0, parseFloat(restarMontosExactos(debitoEfectivoTexto, debitoTeoricoTexto)))
+    : 0;
+
+  const handleLiquidarTotal = () => {
+    if (!selectedGasto) return;
+    const saldoBase = saldoTextoGasto(selectedGasto);
+    setForm((prev) => {
+      const tcActual = parseFloat(prev.tipo_cambio) || 0;
+      const tcEfectivo = prev.moneda !== selectedGasto.moneda && (tcActual <= 0 || tcActual === 1)
+        ? tcSugerido
+        : prev.tipo_cambio;
+      return {
+        ...prev,
+        tipo_cambio: tcEfectivo,
+        importe: convertirMonedaExacta(saldoBase, selectedGasto.moneda, prev.moneda, tcEfectivo),
+        importe_manual: false,
+      };
+    });
+  };
+
+  const handleSeleccionarVoucher = (opcion) => {
+    const nuevoVoucher = opcion?.voucher || null;
+    setForm((prev) => {
+      const necesitaTc = Boolean(nuevoVoucher) && nuevoVoucher.moneda !== (selectedGasto?.moneda || prev.moneda);
+      const tcActual = parseFloat(prev.tipo_cambio) || 0;
+      const tipoCambio = necesitaTc && (tcActual <= 0 || tcActual === 1) ? tcSugerido : prev.tipo_cambio;
+      const mismaMonedaPagoVoucher = !nuevoVoucher || nuevoVoucher.moneda === prev.moneda;
+      return {
+        ...prev,
+        voucher_id: opcion ? opcion.value : null,
+        tipo_cambio: tipoCambio,
+        pago_moneda_cruzada: mismaMonedaPagoVoucher ? false : prev.pago_moneda_cruzada,
+        monto_moneda_origen: mismaMonedaPagoVoucher ? '' : prev.monto_moneda_origen,
+      };
+    });
+  };
+
+  const handleCambiarMoneda = (nuevaMoneda) => {
+    if (!selectedGasto) return;
+    const saldoBase = saldoTextoGasto(selectedGasto);
+    setForm((prev) => {
+      const tcActual = parseFloat(prev.tipo_cambio) || 0;
+      const requiereTc = nuevaMoneda !== selectedGasto.moneda
+        || (voucherSeleccionado && voucherSeleccionado.moneda !== nuevaMoneda);
+      const tipoCambio = requiereTc && (tcActual <= 0 || tcActual === 1) ? tcSugerido : prev.tipo_cambio;
+      const mismaMonedaVoucher = !voucherSeleccionado || voucherSeleccionado.moneda === nuevaMoneda;
+      return {
+        ...prev,
+        moneda: nuevaMoneda,
+        tipo_cambio: tipoCambio,
+        importe: convertirMonedaExacta(saldoBase, selectedGasto.moneda, nuevaMoneda, tipoCambio),
+        importe_manual: false,
+        pago_moneda_cruzada: mismaMonedaVoucher ? false : prev.pago_moneda_cruzada,
+        monto_moneda_origen: mismaMonedaVoucher ? '' : prev.monto_moneda_origen,
+      };
+    });
+  };
+
+  const handleCambiarTc = (nuevoTc) => {
+    setForm((prev) => {
+      if (!selectedGasto || prev.importe_manual || prev.moneda === selectedGasto.moneda) {
+        return { ...prev, tipo_cambio: nuevoTc };
+      }
+      const tcValido = /^\d+(\.\d+)?$/.test(String(nuevoTc).trim()) && parseFloat(nuevoTc) > 0;
+      return {
+        ...prev,
+        tipo_cambio: nuevoTc,
+        importe: tcValido
+          ? convertirMonedaExacta(saldoTextoGasto(selectedGasto), selectedGasto.moneda, prev.moneda, nuevoTc)
+          : prev.importe,
+      };
+    });
+  };
 
   const registrarPago = async (e) => {
     e.preventDefault();
@@ -97,13 +176,18 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
       setMensajeError(importe.error);
       return;
     }
-    if (form.pago_moneda_cruzada) {
+    if (usaMonedaCruzada) {
       const debito = validarMonto(form.monto_moneda_origen, { etiqueta: 'El débito real del banco' });
       if (debito.error) {
         setMensajeError(debito.error);
         return;
       }
     }
+
+    const resumenTc = requiereTipoCambio
+      ? `Tipo de cambio:  ${form.tipo_cambio}\n`
+        + (form.moneda !== monedaGasto ? `Amortiza en el gasto:  ${monedaGasto} ${amortizaEnGastoTexto}\n` : '')
+      : '';
 
     // Confirmación explícita del contenedor y la DAM: evita pagar al contenedor equivocado cuando
     // dos números se parecen (ej. GF-26522 vs GF-26222). El pago puede dar levante automáticamente.
@@ -115,7 +199,8 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
         `${selectedGasto.tipo_doc_nombre || 'Documento'}:  ${selectedGasto.numero_documento || '-'}\n` +
         `Importador:  ${selectedGasto.importador_nombre || '-'}\n` +
         `Concepto:  ${selectedGasto.concepto_nombre || '-'}\n` +
-        `Importe:  ${form.moneda} ${parseFloat(form.importe).toFixed(2)}\n\n` +
+        `Importe:  ${form.moneda} ${parseFloat(form.importe).toFixed(2)}\n` +
+        `${resumenTc}\n` +
         'Verifique el número del contenedor contra el documento de pago.\n' +
         'Si este pago completa la proforma u OMC, la DAM puede obtener el levante automáticamente.',
       textoAceptar: 'Registrar el pago',
@@ -135,8 +220,8 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
         moneda: form.moneda,
         importe: String(form.importe),
         tipo_cambio: requiereTipoCambio ? String(form.tipo_cambio) : '1',
-        pago_moneda_cruzada: form.pago_moneda_cruzada,
-        monto_moneda_origen: form.pago_moneda_cruzada ? String(form.monto_moneda_origen) : null,
+        pago_moneda_cruzada: usaMonedaCruzada,
+        monto_moneda_origen: usaMonedaCruzada ? String(form.monto_moneda_origen) : null,
       }, { headers: { 'Idempotency-Key': idempotencyKey } });
 
       setMensajeExito(`¡Pago liquidado exitosamente para el Gasto #${selectedGasto.id_gasto}!`);
@@ -305,7 +390,7 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
                 <Select
                   options={opcionesVouchers}
                   value={opcionesVouchers.find(op => op.value === form.voucher_id) || null}
-                  onChange={op => setForm({ ...form, voucher_id: op ? op.value : null })}
+                  onChange={handleSeleccionarVoucher}
                   placeholder="Seleccionar voucher con saldo a favor..."
                   isClearable
                   styles={ESTILO_SELECT}
@@ -327,11 +412,7 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
                   </label>
                   <select
                     value={form.moneda}
-                    onChange={e => setForm({
-                      ...form,
-                      moneda: e.target.value,
-                      tipo_cambio: form.tipo_cambio === '1.00' ? tcSugerido : form.tipo_cambio
-                    })}
+                    onChange={e => handleCambiarMoneda(e.target.value)}
                     className="w-full text-xs bg-slate-900 border border-slate-700 rounded-lg p-2 font-bold text-white focus:outline-none focus:border-purple-500"
                   >
                     <option value={MONEDA.USD}>USD ($)</option>
@@ -345,9 +426,9 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
                   </label>
                   <input
                     type="number"
-                    step="0.0001"
+                    step="0.001"
                     value={form.tipo_cambio}
-                    onChange={e => setForm({ ...form, tipo_cambio: e.target.value })}
+                    onChange={e => handleCambiarTc(e.target.value)}
                     disabled={!requiereTipoCambio}
                     className="w-full text-xs font-mono bg-slate-900 border border-slate-700 rounded-lg p-2 text-white disabled:bg-slate-950 disabled:text-slate-500 focus:outline-none focus:border-purple-500"
                   />
@@ -361,7 +442,7 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
                     type="number"
                     step="0.01"
                     value={form.importe}
-                    onChange={e => setForm({ ...form, importe: e.target.value })}
+                    onChange={e => setForm((prev) => ({ ...prev, importe: e.target.value, importe_manual: true }))}
                     className="w-full text-xs font-mono font-bold bg-slate-900 border border-slate-700 rounded-lg p-2 text-right text-emerald-400 focus:outline-none focus:border-purple-500"
                   />
                 </div>
@@ -379,45 +460,91 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
                 </div>
               </div>
 
-              {/* BLOQUE DE MONEDA CRUZADA */}
-              <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 space-y-3">
-                <label className="flex items-center gap-2.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={form.pago_moneda_cruzada}
-                    onChange={e => setForm({ ...form, pago_moneda_cruzada: e.target.checked })}
-                    className="w-4 h-4 rounded border-slate-700 bg-slate-950 text-purple-600 focus:ring-purple-500 focus:ring-offset-slate-900"
-                  />
-                  <span className="text-xs font-bold text-slate-200">
-                    ¿Moneda Cruzada (Diferencia Cambiaria Bancaria)?
-                  </span>
-                </label>
-
-                {form.pago_moneda_cruzada && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800 animate-fadeIn">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1">
-                        Débito Real en Voucher (Moneda Origen) *
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={form.monto_moneda_origen}
-                        onChange={e => setForm({ ...form, monto_moneda_origen: e.target.value })}
-                        placeholder="0.00"
-                        className="w-full text-xs font-mono bg-slate-950 border border-slate-700 rounded-lg p-2 text-right text-white focus:outline-none focus:border-purple-500"
-                      />
+              {/* RESUMEN EN VIVO DE CONVERSIÓN MULTIMONEDA */}
+              {requiereTipoCambio && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-900/80 border border-purple-500/25 rounded-xl p-3.5 text-xs">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 block">
+                      Amortiza en la obligación ({monedaGasto})
+                    </span>
+                    <div className="mt-0.5 font-mono font-bold text-sm text-white tabular-nums">
+                      {simboloGasto} {amortizaEnGastoTexto}
                     </div>
+                    <span className={`text-[11px] font-mono block mt-0.5 ${
+                      diferenciaSaldoNum < -0.05
+                        ? 'text-rose-400 font-semibold'
+                        : diferenciaSaldoNum <= 0.05
+                          ? 'text-emerald-400 font-semibold'
+                          : 'text-amber-300'
+                    }`}>
+                      {diferenciaSaldoNum < -0.05
+                        ? `Sobrepago: excede el saldo en ${simboloGasto} ${Math.abs(diferenciaSaldoNum).toFixed(2)}`
+                        : diferenciaSaldoNum <= 0.05
+                          ? `Liquida el saldo completo (${simboloGasto} 0.00 restante)`
+                          : `Pago parcial · Quedaría pendiente: ${simboloGasto} ${diferenciaSaldoTexto}`}
+                    </span>
+                  </div>
 
-                    <div className="flex flex-col justify-center p-2 rounded-lg bg-purple-950/20 border border-purple-500/20 text-xs">
-                      <span className="text-[10px] text-purple-300 uppercase font-semibold">Gasto Financiero TC Estimado</span>
-                      <span className="font-mono font-bold text-purple-400 mt-0.5">
-                        {diferenciaCambioCalculada > 0 ? `${simboloVoucher} ${diferenciaCambioCalculada.toFixed(2)}` : `${simboloVoucher} 0.00 (Sin sobrecosto)`}
+                  {voucherSeleccionado && (
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 block">
+                        Descuenta del voucher ({monedaVoucher})
+                      </span>
+                      <div className="mt-0.5 font-mono font-bold text-sm text-purple-300 tabular-nums">
+                        {simboloVoucher} {debitoEfectivoTexto}
+                      </div>
+                      <span className="text-[11px] font-mono text-slate-400 block mt-0.5">
+                        Disponible en voucher: {simboloVoucher} {parseFloat(voucherSeleccionado.saldo_disponible).toFixed(2)}
                       </span>
                     </div>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
+
+              {/* BLOQUE DE DIFERENCIA CAMBIARIA BANCARIA: solo cuando la moneda del pago difiere de la moneda del voucher */}
+              {permiteDiferenciaBancaria && (
+                <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                  <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={form.pago_moneda_cruzada}
+                      onChange={e => setForm({ ...form, pago_moneda_cruzada: e.target.checked })}
+                      className="w-4 h-4 rounded border-slate-700 bg-slate-950 text-purple-600 focus:ring-purple-500 focus:ring-offset-slate-900"
+                    />
+                    <span className="text-xs font-bold text-slate-200">
+                      ¿El banco descontó un monto distinto del voucher por diferencia cambiaria?
+                    </span>
+                  </label>
+
+                  {form.pago_moneda_cruzada && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800 animate-fadeIn">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1">
+                          Monto Total Descontado del Voucher ({monedaVoucher}) *
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={form.monto_moneda_origen}
+                          onChange={e => setForm({ ...form, monto_moneda_origen: e.target.value })}
+                          placeholder={`Ej. ${debitoTeoricoTexto}`}
+                          className="w-full text-xs font-mono bg-slate-950 border border-slate-700 rounded-lg p-2 text-right text-white focus:outline-none focus:border-purple-500"
+                        />
+                        <span className="text-[10px] text-slate-500 block mt-1">
+                          Ingrese el cargo total en {monedaVoucher} del voucher (no el tipo de cambio).
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col justify-center p-2 rounded-lg bg-purple-950/20 border border-purple-500/20 text-xs">
+                        <span className="text-[10px] text-purple-300 uppercase font-semibold">Gasto Financiero TC Estimado</span>
+                        <span className="font-mono font-bold text-purple-400 mt-0.5">
+                          {diferenciaCambioCalculada > 0 ? `${simboloVoucher} ${diferenciaCambioCalculada.toFixed(2)}` : `${simboloVoucher} 0.00 (Sin sobrecosto)`}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* BARRA DE EJECUCIÓN Y PROTECCIÓN TRANSACCIONAL */}
               <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">

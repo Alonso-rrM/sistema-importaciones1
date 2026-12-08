@@ -234,6 +234,18 @@ r = pagar2(g, v["id_voucher"], "3754.30", "PEN", "3.7543")
 pg = r.json()
 chk("R5", "Gasto USD desde voucher PEN con TC 3.7543 (4 decimales conservados)", r.status_code == 200 and gasto(g).estado_pago == "PAGADO" and str(pg.get("tipo_cambio_aplicado")).startswith("3.7543"), f"{r.status_code} {gasto(g).estado_pago} tc_aplicado={pg.get('tipo_cambio_aplicado')} saldo={voucher(v['id_voucher']).saldo_disponible}")
 
+m = mk_maestro("F-R5B"); d = mk_dam(m, "DAM-R5B"); g = mk_gasto(d, c_otro.id_concepto, "12566.00", "USD"); v = mk_voucher("43691.98", "PEN", num="OP-R5B")
+ayer_r5b = str(datetime.date.today() - datetime.timedelta(days=1))
+c.put("/tipo-cambio/", json={"fecha": ayer_r5b, "precio_compra": "3.470", "precio_venta": "3.477"}, headers=H["teso"])
+r_5b = c.post("/pagos/", json={"id_gasto": g, "voucher_id": v["id_voucher"], "moneda": "PEN", "importe": "43691.98", "tipo_cambio": "3.477", "fecha_pago": ayer_r5b}, headers=H["teso"])
+lista_5b = c.get("/pagos/", params={"search": "OP-R5B"}, headers=H["teso"]).json().get("data", [])
+vp_5b = c.get(f"/vouchers/{v['id_voucher']}/pagos", headers=H["teso"]).json()
+chk("R5b", "Gasto USD 12566 pagado en PEN 43691.98 al TC SUNAT 3.477 cierra a 0 y expone TC 3.477 sin redondear a 3.48",
+    r_5b.status_code == 200 and gasto(g).estado_pago == "PAGADO" and voucher(v["id_voucher"]).saldo_disponible == Decimal("0.00")
+    and bool(lista_5b) and str(lista_5b[0].get("tipo_cambio")).startswith("3.477")
+    and bool(vp_5b) and str(vp_5b[0].get("tipo_cambio")).startswith("3.477"),
+    f"{r_5b.status_code} {gasto(g).estado_pago} lista_tc={lista_5b[0].get('tipo_cambio') if lista_5b else None} vp_tc={vp_5b[0].get('tipo_cambio') if vp_5b else None}")
+
 m = mk_maestro("F-R6"); d = mk_dam(m, "DAM-R6"); g = mk_gasto(d, c_otro.id_concepto, 100, "USD"); v = mk_voucher(1000, "PEN", num="OP-R6")
 r = pagar2(g, v["id_voucher"], 100, "USD", "3.75", cruzada=True, origen="380.00")
 pg = r.json()

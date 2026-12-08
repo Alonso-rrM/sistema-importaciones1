@@ -53,18 +53,18 @@ test('corregir el tipo de cambio del día desde Pagos', async ({ page }) => {
   const errores = vigilarErrores(page);
   await iniciarSesion(page);
   await page.goto('/app/pagos');
-  await expect(page.getByText('TC SUNAT hoy: 3.7520')).toBeVisible();
+  await expect(page.getByText('TC SUNAT hoy: 3.752')).toBeVisible();
 
-  // Un valor con formato inválido no se acepta: el diálogo lo indica y no se cierra
+  // Un valor con formato inválido o más de 3 decimales no se acepta: el diálogo lo indica y no se cierra
   await page.getByRole('button', { name: 'Corregir' }).click();
   const dialogo = page.locator('[data-dialogo]');
-  await dialogo.locator('input').nth(0).fill('3,76');
+  await dialogo.locator('input').nth(0).fill('3.7612');
   await dialogo.locator('[data-dialogo-aceptar]').click();
-  await expect(dialogo.getByText('hasta 4 decimales')).toBeVisible();
+  await expect(dialogo.getByText('hasta 3 decimales')).toBeVisible();
   await dialogo.locator('[data-dialogo-cancelar]').click();
 
-  await responderDialogo(page, () => page.getByRole('button', { name: 'Corregir' }).click(), '3.7600', '3.7500');
-  await expect(page.getByText('TC SUNAT hoy: 3.7600')).toBeVisible();
+  await responderDialogo(page, () => page.getByRole('button', { name: 'Corregir' }).click(), '3.760', '3.750');
+  await expect(page.getByText('TC SUNAT hoy: 3.760')).toBeVisible();
   expect(errores).toEqual([]);
 });
 
@@ -126,5 +126,50 @@ test('pagar un gasto en soles con un voucher en dólares usa el tipo de cambio',
   await responderDialogo(page, () => page.locator('form button[type=submit]').click());
   await esperarAviso(page, 'exitosamente');
   await expect(page.getByText('S/ 824.00', { exact: true }).first()).toBeVisible();   // 1200 - 376
+  expect(errores).toEqual([]);
+});
+
+test('pagar un gasto en dólares con un voucher en soles al tipo de cambio SUNAT de 3 decimales', async ({ page }) => {
+  const errores = vigilarErrores(page);
+  await iniciarSesion(page);
+
+  const hoy = new Date().toISOString().slice(0, 10);
+  await api(page, 'PUT', '/tipo-cambio/', { fecha: hoy, precio_compra: '3.470', precio_venta: '3.477' });
+
+  const importador = (await api(page, 'GET', '/importadores/')).find((i) => i.nombre === 'IMPORTADORA E2E SAC');
+  const sunat = (await api(page, 'GET', '/proveedores/')).find((p) => p.nombre === 'SUNAT');
+  const tributos = (await api(page, 'GET', '/conceptos/')).find((c) => c.nombre === 'TRIBUTOS');
+  const doc = (await api(page, 'GET', '/tipos-documento/'))[0];
+  const banco = (await api(page, 'GET', '/bancos/'))[0];
+  const dam = (await api(page, 'GET', '/dams/lookup')).find((d) => d.numero_de_dam === '118-2026-10-000001');
+
+  await api(page, 'POST', '/gastos/', {
+    id_dam: dam.id_dam, id_concepto: tributos.id_concepto, id_proveedor: sunat.id_proveedor, id_tipo_doc: doc.id_tipo_doc,
+    monto_original: '12566.00', moneda: 'USD', numero_documento: '118-26-10-000001-99-4-01',
+  });
+  await api(page, 'POST', '/vouchers/', {
+    banco_id: banco.id_banco, id_importador: importador.id_importador, numero_operacion: 'OP-E2E-TC3',
+    monto_total: '43691.98', moneda: 'PEN', fecha_transferencia: hoy,
+  });
+
+  await page.goto('/app/pagos');
+  await page.getByText('$ 12566.00', { exact: true }).first().click();
+  await elegirOpcion(page, 'Seleccionar voucher con saldo a favor...', 'OP-E2E-TC3');
+
+  // Al cambiar la moneda del pago a PEN (misma del voucher), el importe se convierte a S/ 43,691.98 y no aparece la casilla de sobrecosto bancario
+  await page.locator('form select').selectOption('PEN');
+  await expect(page.getByText('¿El banco descontó un monto distinto del voucher por diferencia cambiaria?')).toHaveCount(0);
+  await expect(campoTrasRotulo(page, 'Tipo de Cambio')).toHaveValue('3.477');
+  await expect(campoTrasRotulo(page, 'Importe a Liquidar')).toHaveValue('43691.98');
+  await expect(page.getByText('Liquida el saldo completo ($ 0.00 restante)')).toBeVisible();
+
+  await responderDialogo(page, () => page.locator('form button[type=submit]').click());
+  await esperarAviso(page, 'exitosamente');
+
+  // El historial conserva y muestra los 3 decimales exactos (3.477, no 3.480)
+  await page.getByRole('button', { name: /Historial/ }).click();
+  const fila = page.locator('tr', { hasText: 'OP-E2E-TC3' }).first();
+  await expect(fila).toBeVisible();
+  await expect(fila.getByText('3.477', { exact: true })).toBeVisible();
   expect(errores).toEqual([]);
 });
