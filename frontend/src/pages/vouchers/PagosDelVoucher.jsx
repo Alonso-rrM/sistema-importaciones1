@@ -51,10 +51,16 @@ export default function PagosDelVoucher({ voucher, onPagoReversado }) {
                   <span className="text-slate-500 text-[10px]">•</span>
                   <span className="text-purple-300 font-semibold">{pago.concepto_nombre || 'Gasto'}</span>
                 </div>
-                <div className="text-[11px] text-slate-400 flex items-center gap-2">
+                <div className="text-[11px] text-slate-400 flex items-center gap-2 flex-wrap">
                   <span>DAM: <strong className="text-slate-300 font-mono">{pago.dam_numero || 'S/D'}</strong></span>
                   <span>•</span>
                   <span>Comprobante: <span className="text-slate-300">{pago.gasto_documento || 'N/A'}</span></span>
+                  {pago.tipo_cambio && parseFloat(pago.tipo_cambio) !== 1 && (
+                    <>
+                      <span>•</span>
+                      <span>T/C: <strong className="text-slate-300 font-mono">{parseFloat(pago.tipo_cambio).toFixed(3)}</strong></span>
+                    </>
+                  )}
                 </div>
               </div>
 

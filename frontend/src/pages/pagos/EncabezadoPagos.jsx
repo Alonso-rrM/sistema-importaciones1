@@ -30,7 +30,7 @@ export default function EncabezadoPagos({ tcOficial, onRegistrarTc, esUsuarioOpe
 
       <div className="flex items-center gap-2">
         <div className={`px-3 py-1.5 rounded-lg border text-xs font-mono flex items-center gap-2 ${tcOficial ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-rose-500/10 border-rose-500/30 text-rose-300'}`}>
-          <span>{tcOficial ? `TC SUNAT hoy: ${parseFloat(tcOficial.precio_venta).toFixed(4)}` : 'TC SUNAT de hoy no registrado'}</span>
+          <span>{tcOficial ? `TC SUNAT hoy: ${parseFloat(tcOficial.precio_venta).toFixed(3)}` : 'TC SUNAT de hoy no registrado'}</span>
           {!esUsuarioOperaciones && (
             <button type="button" onClick={onRegistrarTc} className="underline font-sans font-semibold hover:opacity-80">
               {tcOficial ? 'Corregir' : 'Registrar'}

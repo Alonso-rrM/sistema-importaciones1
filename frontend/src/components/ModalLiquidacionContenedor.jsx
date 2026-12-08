@@ -8,12 +8,14 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
   const { avisar } = useInteraccion();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [tc, setTc] = useState('3.80');
+  const [tc, setTc] = useState('3.800');
   const [isExportingExcel, setIsExportingExcel] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
+  const tcTextoValido = (valor) => (/^\d+(\.\d{1,3})?$/.test(String(valor).trim()) && Number(valor) > 0 ? String(valor).trim() : '3.800');
+
   const consultar = (tcValor) => api
-    .get(`/maestros/${idMaestro}/liquidacion-gastos`, { params: { tipo_cambio_referencial: parseFloat(tcValor) || 3.80 } })
+    .get(`/maestros/${idMaestro}/liquidacion-gastos`, { params: { tipo_cambio_referencial: tcTextoValido(tcValor) } })
     .then((res) => res.data);
 
   const informarFallo = (err) => {
@@ -25,7 +27,7 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
   // Carga inicial al abrir el modal (con el TC referencial por defecto)
   useEffect(() => {
     let vigente = true;
-    api.get(`/maestros/${idMaestro}/liquidacion-gastos`, { params: { tipo_cambio_referencial: 3.80 } })
+    api.get(`/maestros/${idMaestro}/liquidacion-gastos`, { params: { tipo_cambio_referencial: '3.800' } })
       .then((res) => vigente && setData(res.data))
       .catch((err) => vigente && falloAlAbrir(err))
       .finally(() => vigente && setLoading(false));
@@ -49,9 +51,8 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
   };
 
   const handleTcBlur = () => {
-    const num = parseFloat(tc);
-    if (!isNaN(num) && num > 0) {
-      cargarLiquidacion(num);
+    if (/^\d+(\.\d{1,3})?$/.test(String(tc).trim()) && Number(tc) > 0) {
+      cargarLiquidacion(tc);
     }
   };
 
@@ -60,7 +61,7 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
     try {
       await descargarExcel(
         `/maestros/${idMaestro}/liquidacion-gastos/exportar`,
-        { tipo_cambio_referencial: parseFloat(tc) || 3.80 },
+        { tipo_cambio_referencial: tcTextoValido(tc) },
         `Liquidacion_Gastos_${data?.n_cont_fisico || data?.numero_factura || 'EXP'}.xlsx`
       );
     } catch (err) {
@@ -184,11 +185,11 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
                 <span className="text-slate-400 text-xs font-mono">S/</span>
                 <input
                   type="number"
-                  step="0.01"
+                  step="0.001"
                   value={tc}
                   onChange={handleTcChange}
                   onBlur={handleTcBlur}
-                  className="w-16 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-xs text-white font-mono focus:border-teal-500 focus:outline-none"
+                  className="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-xs text-white font-mono focus:border-teal-500 focus:outline-none"
                   title="Cambia el Tipo de Cambio y presiona Enter o fuera del campo"
                 />
               </div>
@@ -315,7 +316,7 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
                   <div className="border-r border-slate-200 pr-2 pt-1 border-t border-slate-200">
                     <span className="block text-slate-500 font-bold uppercase text-[8.5px]">T.C. Liquidación</span>
                     <span className="font-mono font-bold text-slate-900">
-                      S/ {parseFloat(tc).toFixed(3)}
+                      S/ {(parseFloat(tc) || 3.8).toFixed(3)}
                     </span>
                   </div>
                   <div className="pt-1 border-t border-slate-200">

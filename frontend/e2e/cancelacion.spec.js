@@ -29,5 +29,5 @@ test('el tipo de cambio de Reportes viaja como texto', async ({ page }) => {
   });
   await page.goto('/app/reportes');
   await expect.poll(() => enviados.length).toBeGreaterThan(0);
-  expect(enviados[0]).toBe('3.80');   // con parseFloat habría viajado "3.8"
+  expect(enviados[0]).toBe('3.800');   // con parseFloat habría viajado "3.8"
 });

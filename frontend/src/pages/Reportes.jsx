@@ -23,7 +23,7 @@ function fechasDelRango(rango) {
 function parametrosReporte(rango, idImportador, tcRef) {
   const { fecha_inicio, fecha_fin } = fechasDelRango(rango);
   // El tipo de cambio viaja como TEXTO (regla 14); si lo digitado no es un número válido, se usa el referencial de siempre.
-  const params = { tipo_cambio_referencial: /^\d+(\.\d{1,4})?$/.test(String(tcRef).trim()) && Number(tcRef) > 0 ? String(tcRef).trim() : '3.80' };
+  const params = { tipo_cambio_referencial: /^\d+(\.\d{1,3})?$/.test(String(tcRef).trim()) && Number(tcRef) > 0 ? String(tcRef).trim() : '3.800' };
   if (fecha_inicio) params.fecha_inicio = fecha_inicio;
   if (fecha_fin) params.fecha_fin = fecha_fin;
   if (idImportador) params.id_importador = idImportador;
@@ -36,7 +36,7 @@ const Reportes = () => {
   // Filtros globales del módulo
   const [rangoTemporal, setRangoTemporal] = useState('TODOS');
   const [importadorFiltro, setImportadorFiltro] = useState('');
-  const [tcRef, setTcRef] = useState('3.80');
+  const [tcRef, setTcRef] = useState('3.800');
   const [isExportandoSabana, setIsExportandoSabana] = useState(false);
 
   const avisarFallo = (err) => avisar(`Error al cargar analítica: ${mensajeDeError(err)}`, 'error');
@@ -142,10 +142,10 @@ const Reportes = () => {
             <span className="text-slate-400 text-[10px]">T.C:</span>
             <input
               type="number"
-              step="0.01"
+              step="0.001"
               value={tcRef}
               onChange={e => setTcRef(e.target.value)}
-              className="w-12 bg-slate-950 border border-slate-700 rounded px-1 text-center text-xs text-white font-mono"
+              className="w-16 bg-slate-950 border border-slate-700 rounded px-1 text-center text-xs text-white font-mono"
               title="Tipo de cambio referencial para consolidar gastos en USD"
             />
           </div>
