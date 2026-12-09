@@ -62,7 +62,7 @@ Archivos clave:
 Frontend (`frontend/src/`):
 
 - Cada pantalla grande solo COMPONE; sus partes viven en una carpeta con su nombre:
-  `pages/gastos/`, `pages/logistica/`, `pages/pagos/`, `pages/vouchers/`, `pages/conceptos/`.
+  `pages/dams/`, `pages/gastos/`, `pages/logistica/`, `pages/pagos/`, `pages/reportes/`, `pages/vouchers/`, `pages/conceptos/`.
 - `hooks/useConsulta.js`: TODA carga de datos. `useConsulta(consultar, { inicial, alFallar })` con `consultar`
   memorizada (`useCallback`/`useMemo`); da `datos`, `cargando`, `recargar()` y `setDatos()`. Descarta respuestas tardías.
 - `context/interaccion.js` (`useInteraccion`): `avisar`, `confirmar` y `pedirDatos`, diálogos propios
@@ -170,8 +170,7 @@ Deuda conocida y aceptada por ahora:
   y `status_llegada`: pendientes hasta revisar la base real con `scripts/verificar_valores.py`.
 - El campo RUC de la pantalla de Proveedores solo admite dígitos: un proveedor del exterior con identificación
   alfanumérica se registra desde el modal de creación rápida (que sí acepta letras) o sin RUC.
-- `Dams.jsx`, `Vouchers.jsx`, `Reportes.jsx` y `AdminPanel.jsx` siguen siendo archivos largos (sin advertencias);
-  se pueden partir igual que Gastos y Logística cuando haya que tocarlos.
+- `AdminPanel.jsx` sigue siendo un archivo largo (sin advertencias); se puede partir igual que los demás módulos cuando haya que tocarlo.
 - Las bases ya instaladas conservan los nombres de rol con que nacieron (solo cambia el texto; el sistema compara
   el número). Se pueden renombrar desde la base si se desea uniformarlos con `DATOS_ROLES_INICIALES`.
 - Los usuarios no se eliminan, se desactivan (conservan su historial en la bitácora).
@@ -189,8 +188,9 @@ Se trabajó punto por punto en la rama `claude/exciting-einstein-sntfhn`; el Pul
   con mínimo, `-CopiarA`; probados en la PC de la casa: tarea programada, ACL, copia a carpeta local y restauración a una base nueva; falta probar `-CopiarA` con un disco externo real y la restauración con datos reales) · además, error de `key` duplicada en `Logistica.jsx`.
 - Hecho también: 7 dependencias (pyjwt, starlette, python-multipart y 12 paquetes npm actualizados) y CI con migraciones y auditoría semanal.
 - Hecho también: peticiones canceladas con `AbortController`, tipo de cambio de Reportes como texto, navegación más fluida (precarga y «Cargando...» tras 300 ms) y bloqueo de cuenta que cuenta también los intentos simultáneos.
-- Pendiente: cobertura de pruebas y reglas `B`/`S` de ruff · frontend (pruebas por capas) · cerrar la ruta `autorizar-levante`/`aforo_realizado` que se salta la
-  máquina de estados (decisión de negocio) · registrar intentos de login fallidos en la bitácora.
+- Hecho también: pagos multimoneda y tipo de cambio SUNAT con 3 decimales (PR nº 5, migración `e5b9c3d1a7f2`).
+- Hecho también: intentos fallidos de login registrados en la bitácora (`LOGIN FALLIDO`), cierre de la ruta obsoleta `autorizar-levante` y bloqueo de inyección directa de `aforo_realizado`, cobertura de pruebas sobre reportes/liquidaciones/KPIs (`REP1`, `REP2`) y modularización de `Reportes.jsx`, `Vouchers.jsx` y `Dams.jsx`.
+- Pendiente: reglas `B`/`S` de ruff · pruebas por capas de frontend · activar restricciones `CHECK` tras revisar la base real.
 - La PC de la casa ya está al día (migración `d3f81a6b2c45`, `SECRET_KEY` y contraseña de PostgreSQL renovadas).
 - Pendiente del lado de la usuaria: actualizar la PC del trabajo desde `main` (respaldo, migraciones
   `a8c2f5d7e913` y `d3f81a6b2c45`, cambiar `SECRET_KEY`, tarea de respaldo como Administrador); probar el respaldo con un disco externo y comparar una restauración con datos reales; prueba con las compañeras en Chrome.
