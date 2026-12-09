@@ -6,12 +6,14 @@ from pydantic import BaseModel
 from typing import Optional
 import secrets
 import datetime
+import json
 import jwt
 from jwt.exceptions import InvalidTokenError
 
 import models
-from constantes import DATOS_ROLES_INICIALES, Rol
+from constantes import AccionAuditoria, DATOS_ROLES_INICIALES, Rol
 from schemas import Username, PasswordSegura, Email
+from services.audit import registrar_auditoria_sync
 from services.errores import error_interno
 from fastapi.responses import JSONResponse
 from security import (
@@ -97,6 +99,29 @@ def inicializar_sistema(payload: SetupInicialRequest, db: Session = Depends(get_
         raise error_interno("Error durante la inicializacion", e, 500)
 
 
+def _registrar_login_fallido(
+    db: Session,
+    request: Request,
+    username: str,
+    motivo: str,
+    id_usuario: Optional[int] = None,
+    bloqueado: bool = False,
+):
+    """Guarda el intento fallido de acceso en la bitácora (nunca guarda la contraseña digitada)."""
+    ip = request.client.host if request.client else "IP Desconocida"
+    detalles = {"username": (username or "").strip()[:80], "motivo": motivo}
+    if bloqueado:
+        detalles["bloqueado"] = True
+    registrar_auditoria_sync(
+        db=db,
+        id_usuario=id_usuario,
+        endpoint=f"{request.method} {request.url.path}",
+        accion=AccionAuditoria.LOGIN_FALLIDO,
+        detalles=json.dumps(detalles, ensure_ascii=False),
+        ip_address=ip,
+    )
+
+
 @router.post("/login")
 @limiter.limit("5/minute")
 def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
@@ -108,6 +133,11 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
     ahora = datetime.datetime.utcnow()
     if user and user.bloqueado_hasta and user.bloqueado_hasta > ahora:
         minutos = int((user.bloqueado_hasta - ahora).total_seconds() // 60) + 1
+        _registrar_login_fallido(
+            db, request, form_data.username, "Cuenta bloqueada temporalmente",
+            id_usuario=user.id_usuario, bloqueado=True,
+        )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Cuenta bloqueada temporalmente por demasiados intentos. Intente de nuevo en {minutos} minuto(s).",
@@ -119,12 +149,20 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
     hash_a_verificar = user.hashed_password if user else HASH_SENUELO
     password_ok = verify_password(form_data.password, hash_a_verificar)
     if not user or not password_ok:
+        bloqueo_aplicado = False
         if user:
             user.intentos_fallidos = (user.intentos_fallidos or 0) + 1
             if user.intentos_fallidos >= MAX_INTENTOS_FALLIDOS:
                 user.bloqueado_hasta = ahora + datetime.timedelta(minutes=MINUTOS_DE_BLOQUEO)
                 user.intentos_fallidos = 0
-            db.commit()
+                bloqueo_aplicado = True
+            motivo = "Cuenta bloqueada por demasiados intentos fallidos" if bloqueo_aplicado else "Contraseña incorrecta"
+            _registrar_login_fallido(
+                db, request, user.username, motivo, id_usuario=user.id_usuario, bloqueado=bloqueo_aplicado,
+            )
+        else:
+            _registrar_login_fallido(db, request, form_data.username, "Usuario no registrado")
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Username o contraseña incorrectos",
@@ -136,6 +174,8 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
 
     # 3. Verificar si está activo
     if not user.is_active:
+        _registrar_login_fallido(db, request, user.username, "Usuario inactivo", id_usuario=user.id_usuario)
+        db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuario inactivo")
         
     # 4. Crear Payload y generar Access Token

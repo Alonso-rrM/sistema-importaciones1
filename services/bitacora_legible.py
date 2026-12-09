@@ -725,6 +725,19 @@ class TraductorBitacora:
             return ident, ident, [], self.datos_legibles(tabla, d)
         return traducir
 
+    def _evento_login_fallido(self, f, d):
+        usuario = d.get("username") or "desconocido"
+        motivo = d.get("motivo") or "Credenciales inválidas"
+        ident = f"Acceso fallido ({usuario})"
+        datos = [
+            {"campo": "Usuario intentado", "valor": str(usuario)},
+            {"campo": "Motivo", "valor": str(motivo)},
+        ]
+        if d.get("bloqueado"):
+            datos.append({"campo": "Bloqueo temporal", "valor": "Sí"})
+        resumen = f"Intento fallido de inicio de sesión para '{usuario}' · {motivo}"
+        return ident, resumen, [], datos
+
     def _evento_generico(self, f, d):
         datos = self.datos_legibles("", d)
         resumen = " · ".join(f"{x['campo']}: {x['valor']}" for x in datos[:4]) or (f.detalles or "")
@@ -735,6 +748,8 @@ class TraductorBitacora:
         accion = f.accion
         if d.get("tabla"):
             return self._evento_de_tabla
+        if accion == AccionAuditoria.LOGIN_FALLIDO:
+            return self._evento_login_fallido
         if accion == AccionAuditoria.CAMBIO_ESTADO_DAM or ("estado_anterior" in d and "id_dam" in d and "motivo" not in d):
             return self._evento_cambio_estado_dam
         if accion == AccionAuditoria.REVERSION_AUTOMATICA_DAM or ("motivo" in d and "estado_anterior" in d):
