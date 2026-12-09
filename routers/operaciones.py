@@ -22,7 +22,6 @@ from services.excel_exporter import (
 )
 from constantes import (
     AccionAuditoria,
-    CanalControl,
     EstadoDam,
     EstadoDocumentario,
     EstadoLevante,
@@ -268,56 +267,8 @@ async def desbloquear_maestro_con_levante(
         db.rollback()
         raise error_interno("Error al desbloquear levante", e, 400)
 
-@router.put("/maestros/{id_maestro}/autorizar-levante", response_model=schemas.MaestroImportacion)
-async def autorizar_levante(
-    id_maestro: int, 
-    request: Request,
-    db: Session = Depends(get_db), 
-    current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES)) # 1: Admin, 2: Logística
-):
-    # 1. Buscar el maestro
-    maestro = db.query(models.MaestroImportacion).filter(models.MaestroImportacion.id_maestro == id_maestro).first()
-    
-    if not maestro:
-        raise HTTPException(status_code=404, detail="Maestro de importación no encontrado")
-        
-    if not maestro.dams:
-        raise HTTPException(status_code=400, detail="El maestro no tiene ninguna DAM asociada para evaluar el levante.")
 
-    # 2. Máquina de Estados: Matriz de Canales
-    for dam in maestro.dams:
-        if dam.canal_control == CanalControl.ROJO and maestro.tipo_valor == TipoValor.DEFINITIVO:
-            if not dam.aforo_realizado:
-                raise HTTPException(
-                    status_code=400, 
-                    detail=f"Operación denegada: El Canal Rojo Definitivo exige Aforo Físico antes del Levante para la DAM {dam.numero_de_dam}."
-                )
-
-    # 3. Aplicar el Levante y Auditoría Atómica
-    try:
-        maestro.estado_levante = EstadoLevante.CON_LEVANTE
-        db.flush()
-
-        # 4. Bitácora de Auditoría
-        detalles_auditoria = f'{{"id_maestro": {id_maestro}, "nuevo_estado": "CON LEVANTE"}}'
-        
-        await registrar_auditoria(
-            db=db,
-            id_usuario=current_user.id_usuario,
-            endpoint=request.url.path,
-            accion=AccionAuditoria.AUTORIZACION_LEVANTE,
-            detalles=detalles_auditoria,
-            ip_address=request.client.host if request.client else "IP Desconocida"
-        )
-
-        db.commit()
-        db.refresh(maestro)
-        return maestro
-    except HTTPException:
-        raise
-    except Exception as e:
-        db.rollback()
-        raise error_interno("Error al autorizar levante", e, 500)
+# --- CRUD CONTENEDORES (MAESTRO) ---
 
 @router.get("/maestros/lookup", response_model=List[schemas.MaestroLookup])
 def lookup_maestros(db: Session = Depends(get_db), current_user: models.Usuario = Depends(get_current_user)):
@@ -887,8 +838,9 @@ def actualizar_dam(
                 raise HTTPException(status_code=404, detail="El contenedor destino no existe.")
             if destino.estado_documentario == EstadoDocumentario.ATENCION_TOTAL:
                 raise HTTPException(status_code=403, detail="Operación Denegada: El contenedor destino está en ATENCIÓN TOTAL.")
-        # La fecha de levante la sella el motor de estados, no el usuario
+        # La fecha de levante y la certificación de aforo las sella el motor de estados, no el cliente
         update_data.pop("fecha_levante", None)
+        update_data.pop("aforo_realizado", None)
 
     # El N° de DAM se valida solo si cambia (puede haber DAM antiguas registradas con otro formato)
     if "numero_de_dam" in update_data:

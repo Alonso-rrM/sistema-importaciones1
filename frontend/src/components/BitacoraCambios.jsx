@@ -26,7 +26,7 @@ const colorAccion = (accion = '') => {
   if (accion.startsWith('ALTA') || accion.startsWith('CREACION') || accion.startsWith('REGISTRO')) {
     return 'bg-emerald-900/40 text-emerald-300 border-emerald-800';
   }
-  if (accion.startsWith('BAJA') || accion.startsWith('REVERSION')) {
+  if (accion.startsWith('BAJA') || accion.startsWith('REVERSION') || accion.startsWith('LOGIN FALLIDO')) {
     return 'bg-rose-900/40 text-rose-300 border-rose-800';
   }
   if (accion.startsWith('MODIFICACION') || accion.startsWith('CAMBIO') || accion.startsWith('EDICION') || accion.startsWith('CORRECCION')) {

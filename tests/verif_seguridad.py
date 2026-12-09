@@ -1304,6 +1304,91 @@ def _consulta_con(resp):
 codigos_w = (_consulta_con(_Resp(401)), _consulta_con(_Resp(200, json_ok=False)), _consulta_con(_Resp(200, {"success": True, "data": None})))
 chk("W5", "Consulta de RUC: un 401 del proveedor o una respuesta ilegible se informan como 502 (no cierran la sesión); datos vacíos no rompen",
     codigos_w[0] == 502 and codigos_w[1] == 502 and codigos_w[2] == 400, f"{codigos_w}")
+
+# W7: intentos fallidos de login quedan registrados en Auditoría (sin guardar nunca la contraseña)
+clave_secreta_w7 = "ClaveSecretaNoDebeQuedarEnBitacora99"
+r_w7a = anon.post("/login", data={"username": "usuario.desconocido.w7", "password": clave_secreta_w7})
+r_w7b = c.get("/auditoria/", params={"tabla": "usuarios", "accion": "LOGIN FALLIDO", "limit": 50}, headers=H["audi"])
+logs_w7 = r_w7b.json() if r_w7b.status_code == 200 else []
+log_desc = [e for e in logs_w7 if "usuario.desconocido.w7" in (e.get("detalles") or "")]
+log_teso = [e for e in logs_w7 if "teso2" in (e.get("detalles") or "")]
+sin_fuga_clave = all(clave_secreta_w7 not in (e.get("detalles") or "") for e in logs_w7)
+chk("W7", "Logins fallidos (usuario inexistente, clave errónea y bloqueo) se registran en Auditoría sin filtrar la contraseña",
+    r_w7a.status_code == 401 and r_w7b.status_code == 200 and bool(log_desc) and log_desc[0].get("id_usuario") is None
+    and "usuario.desconocido.w7" in (log_desc[0].get("resumen_legible") or "") and bool(log_teso) and sin_fuga_clave,
+    f"401={r_w7a.status_code} desc={len(log_desc)} teso2={len(log_teso)} sin_clave={sin_fuga_clave}")
+
+# W8: ruta obsoleta autorizar-levante cerrada y aforo_realizado no se puede inyectar saltándose la máquina de estados
+m_w8 = mk_maestro("F-W8"); d_w8 = mk_dam(m_w8, "DAM-W8", "ROJO")
+r_w8a = c.put(f"/maestros/{m_w8}/autorizar-levante", headers=H["logi"])
+r_w8b = c.put(f"/dams/{d_w8}", json={"aforo_realizado": True}, headers=H["logi"])
+chk("W8", "Ruta obsoleta autorizar-levante eliminada (404) y Logística no puede inyectar aforo_realizado directo",
+    r_w8a.status_code == 404 and r_w8b.status_code == 200 and not dam(d_w8).aforo_realizado,
+    f"autorizar_levante={r_w8a.status_code} aforo={dam(d_w8).aforo_realizado}")
+
+# REP1 y REP2: cobertura exacta de reportes, sábana consolidada, liquidación de contenedor y KPI de gastos
+import io as _io
+import openpyxl as _openpyxl
+r_imp_rep = c.post("/importadores/", json={"nombre": "IMPORTADOR REP SAC", "ruc": "20100000033"}, headers=H["admin"])
+id_imp_rep = r_imp_rep.json()["id_importador"]
+r_c_post = c.post("/conceptos/", json={"nombre": "ALMACENAJE REP", "tipo_gasto": "POST_LEVANTE", "clase_aduanera": "NINGUNA"}, headers=H["admin"])
+id_c_post = r_c_post.json()["id_concepto"]
+r_m_rep = c.post("/maestros/", json={
+    "numero_factura": "F-REP1", "id_importador": id_imp_rep, "tipo_valor": "DEFINITIVO",
+    "fob_usd": "1000.00", "flete_usd": "200.00", "cfr_usd": "1200.00",
+}, headers=H["logi"])
+m_rep = r_m_rep.json()["id_maestro"]
+d_rep = mk_dam(m_rep, "DAM-REP1", "VERDE")
+hoy_rep = datetime.date.today()
+g_rep_usd = c.post("/gastos/", json={
+    "id_dam": d_rep, "id_concepto": c_otro.id_concepto, "id_proveedor": prov.id_proveedor,
+    "id_tipo_doc": doc.id_tipo_doc, "monto_original": "500.00", "moneda": "USD",
+    "numero_documento": "F777-00000001", "fecha_emision": str(hoy_rep - datetime.timedelta(days=40)),
+}, headers=H["logi"]).json()["id_gasto"]
+g_rep_pen = c.post("/gastos/", json={
+    "id_dam": d_rep, "id_concepto": id_c_post, "id_proveedor": prov.id_proveedor,
+    "id_tipo_doc": doc.id_tipo_doc, "monto_original": "380.00", "moneda": "PEN",
+    "numero_documento": "F777-00000002", "fecha_emision": str(hoy_rep - datetime.timedelta(days=10)),
+}, headers=H["logi"]).json()["id_gasto"]
+v_rep = mk_voucher("1000.00", "USD", importador=id_imp_rep, num="OP-REP1")
+pagar2(g_rep_usd, v_rep["id_voucher"], "200.00", "USD", "1.00")
+
+r_cockpit = c.get("/reportes/analytics-cockpit", params={"id_importador": id_imp_rep, "tipo_cambio_referencial": "3.800"}, headers=H["audi"])
+ck = r_cockpit.json() if r_cockpit.status_code == 200 else {}
+r_sabana = c.get("/reportes/sabana-liquidaciones/exportar", params={"id_importador": id_imp_rep, "tipo_cambio_referencial": "3.800"}, headers=H["audi"])
+filas_sabana = 0
+if r_sabana.status_code == 200:
+    wb_s = _openpyxl.load_workbook(_io.BytesIO(r_sabana.content))
+    ws_s = wb_s.active
+    filas_sabana = sum(1 for row in ws_s.iter_rows(values_only=True) if any(cell == "F-REP1" for cell in row))
+chk("REP1", "Cockpit analítico y Excel Sábana Consolidada cuadran pipeline, semáforo de deuda y etapas a TC 3.800",
+    r_cockpit.status_code == 200 and r_sabana.status_code == 200 and filas_sabana == 2
+    and ck.get("pipeline_logistico", {}).get("total_contenedores") == 1
+    and ck.get("semaforo_tesoreria", {}).get("usd", {}).get("MAS_DE_30_DIAS") == 300.0
+    and ck.get("semaforo_tesoreria", {}).get("pen", {}).get("DE_8_A_30_DIAS") == 380.0
+    and ck.get("distribucion_etapas", {}).get("FIJO_DESPACHO", {}).get("total_equiv_usd") == 500.0
+    and ck.get("distribucion_etapas", {}).get("POST_LEVANTE", {}).get("total_equiv_usd") == 100.0,
+    f"cockpit={r_cockpit.status_code} sabana={r_sabana.status_code} filas={filas_sabana} sem={ck.get('semaforo_tesoreria')} etapas={ck.get('distribucion_etapas')}")
+
+r_liq = c.get(f"/maestros/{m_rep}/liquidacion-gastos", params={"tipo_cambio_referencial": "3.800"}, headers=H["audi"])
+liq = r_liq.json() if r_liq.status_code == 200 else {}
+r_liq_x = c.get(f"/maestros/{m_rep}/liquidacion-gastos/exportar", params={"tipo_cambio_referencial": "3.800"}, headers=H["audi"])
+filas_liq = 0
+if r_liq_x.status_code == 200:
+    wb_l = _openpyxl.load_workbook(_io.BytesIO(r_liq_x.content))
+    ws_l = wb_l.active
+    filas_liq = sum(1 for row in ws_l.iter_rows(values_only=True) if any(cell == "F-REP1" for cell in row))
+r_kpi = c.get(f"/maestros/{m_rep}/kpi-gastos", headers=H["audi"])
+kpi = r_kpi.json().get("kpis", {}) if r_kpi.status_code == 200 else {}
+tot_c = liq.get("totales", {}).get("consolidado_usd", {})
+chk("REP2", "Liquidación de contenedor (JSON + Excel) y KPI de gastos cuadran totales, saldos y costo CFR+gastos",
+    r_liq.status_code == 200 and r_liq_x.status_code == 200 and r_kpi.status_code == 200 and filas_liq == 2
+    and liq.get("totales", {}).get("usd") == {"original": 500.0, "pagado": 200.0, "saldo": 300.0}
+    and liq.get("totales", {}).get("pen") == {"original": 380.0, "pagado": 0.0, "saldo": 380.0}
+    and tot_c == {"total_gastos": 600.0, "total_pagado": 200.0, "saldo_pendiente": 400.0, "costo_total_embarque_cfr_gastos": 1800.0}
+    and kpi.get("POST_LEVANTE", {}).get("total") == 1 and kpi.get("POST_LEVANTE", {}).get("pendientes") == 1,
+    f"liq={r_liq.status_code} xlsx={r_liq_x.status_code} filas={filas_liq} tot={liq.get('totales')} kpi_post={kpi.get('POST_LEVANTE')}")
+
 limiter.enabled = True
 
 fallas = [x for x in R if not x[2]]

@@ -47,6 +47,8 @@ def listar_auditoria(
             q = q.filter(models.AuditLog.detalles.like(f'%"tabla": "{tabla}"%') | models.AuditLog.accion.in_([AccionAuditoria.CAMBIO_ESTADO_DAM, AccionAuditoria.REVERSION_AUTOMATICA_DAM]))
         elif tabla == "historial_tipo_cambio":
             q = q.filter(models.AuditLog.detalles.like(f'%"tabla": "{tabla}"%') | models.AuditLog.accion.like("%TIPO CAMBIO%"))
+        elif tabla == "usuarios":
+            q = q.filter(models.AuditLog.detalles.like(f'%"tabla": "{tabla}"%') | (models.AuditLog.accion == AccionAuditoria.LOGIN_FALLIDO))
         else:
             q = q.filter(models.AuditLog.detalles.like(f'%"tabla": "{tabla}"%'))
     if id_usuario is not None:
