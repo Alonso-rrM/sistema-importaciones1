@@ -1,9 +1,11 @@
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, FileText, Landmark, Scale } from 'lucide-react';
+import { AlertTriangle, FileText, Landmark, RefreshCw, Scale } from 'lucide-react';
 import { ROL } from '../../constants';
 
 /** Encabezado de Liquidación de Pagos: TC SUNAT del día, modo consulta y accesos a Gastos y Vouchers. */
-export default function EncabezadoPagos({ tcOficial, onRegistrarTc, esUsuarioOperaciones, userRole }) {
+export default function EncabezadoPagos({
+  tcOficial, onRegistrarTc, onConsultarSunat, consultandoSunat, esUsuarioOperaciones, userRole,
+}) {
   const navigate = useNavigate();
   return (
     <header className="px-6 py-4 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4 shrink-0">
@@ -32,9 +34,21 @@ export default function EncabezadoPagos({ tcOficial, onRegistrarTc, esUsuarioOpe
         <div className={`px-3 py-1.5 rounded-lg border text-xs font-mono flex items-center gap-2 ${tcOficial ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-rose-500/10 border-rose-500/30 text-rose-300'}`}>
           <span>{tcOficial ? `TC SUNAT hoy: ${parseFloat(tcOficial.precio_venta).toFixed(3)}` : 'TC SUNAT de hoy no registrado'}</span>
           {!esUsuarioOperaciones && (
-            <button type="button" onClick={onRegistrarTc} className="underline font-sans font-semibold hover:opacity-80">
-              {tcOficial ? 'Corregir' : 'Registrar'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onConsultarSunat}
+                disabled={consultandoSunat}
+                className="px-2 py-0.5 rounded bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-200 font-sans font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                title="Consultar el tipo de cambio oficial de hoy en SUNAT"
+              >
+                <RefreshCw size={11} className={consultandoSunat ? 'animate-spin' : ''} />
+                <span>{consultandoSunat ? 'Consultando...' : 'Traer de SUNAT'}</span>
+              </button>
+              <button type="button" onClick={() => onRegistrarTc()} className="underline font-sans font-semibold hover:opacity-80 cursor-pointer">
+                {tcOficial ? 'Corregir' : 'Manual'}
+              </button>
+            </>
           )}
         </div>
         {esUsuarioOperaciones && (
