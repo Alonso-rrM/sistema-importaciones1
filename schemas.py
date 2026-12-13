@@ -721,3 +721,17 @@ class VoucherEliminadoResponse(AuditoriaBaseResponse):
     fecha_transferencia: Optional[date] = None
     estado_registro: Optional[str] = None
     version: Optional[int] = None
+
+
+# --- 11. ADJUNTOS (PDF / IMÁGENES DE FACTURAS Y VOUCHERS) ---
+class AdjuntoResponse(BaseModel):
+    id_adjunto: int
+    entidad_tipo: str
+    entidad_id: int
+    nombre_original: str
+    tipo_mime: str
+    tamano_bytes: int
+    subido_por: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)

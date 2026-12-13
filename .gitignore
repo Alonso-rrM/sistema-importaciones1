@@ -23,6 +23,7 @@ wheels/
 .env.*
 !.env.example
 logs/
+uploads/
 *.dump
 .venv
 venv/

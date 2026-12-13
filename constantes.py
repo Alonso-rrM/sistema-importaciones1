@@ -158,6 +158,12 @@ class TipoGasto(StrEnum):
     EXTRAORDINARIO = "EXTRAORDINARIO"
 
 
+class TipoEntidadAdjunto(StrEnum):
+    """Entidad a la que pertenece un archivo adjunto (adjuntos.entidad_tipo)."""
+    GASTO = "GASTO"
+    VOUCHER = "VOUCHER"
+
+
 # ----------------------------------------------------------------------------------------------
 # Bitácora: eventos de negocio registrados explícitamente (audit_logs.accion)
 # ----------------------------------------------------------------------------------------------
@@ -172,3 +178,5 @@ class AccionAuditoria(StrEnum):
     AUTORIZACION_LEVANTE = "AUTORIZACION LEVANTE"
     DESBLOQUEO_LEVANTE = "DESBLOQUEO LEVANTE"
     LOGIN_FALLIDO = "LOGIN FALLIDO"
+    SUBIDA_ADJUNTO = "SUBIDA ADJUNTO"
+    ELIMINACION_ADJUNTO = "ELIMINACION ADJUNTO"

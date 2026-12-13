@@ -1,7 +1,9 @@
 /** Ficha del gasto seleccionado: datos, indicadores, observación y pagos aplicados (con reversión). */
 import { useNavigate } from 'react-router-dom';
 import { Banknote, CreditCard, FileText, Pencil, Trash2 } from 'lucide-react';
-import { ESTADO_PAGO, MONEDA } from '../../constants';
+import { ESTADO_PAGO, MONEDA, ROL, TIPO_ENTIDAD_ADJUNTO } from '../../constants';
+import SeccionAdjuntos from '../../components/SeccionAdjuntos';
+import { obtenerRol } from '../../utils/session';
 
 export default function DetalleGasto({ gasto: selectedGasto, onNuevo, onEditar, onEliminar, onReversarPago }) {
   const navigate = useNavigate();
@@ -274,6 +276,14 @@ export default function DetalleGasto({ gasto: selectedGasto, onNuevo, onEditar, 
               </div>
             )}
           </div>
+
+          <SeccionAdjuntos
+            key={`adj-gasto-${selectedGasto.id_gasto}`}
+            entidadTipo={TIPO_ENTIDAD_ADJUNTO.GASTO}
+            entidadId={selectedGasto.id_gasto}
+            puedeEditar={[ROL.SUPERADMIN, ROL.OPERACIONES, ROL.FINANZAS].includes(obtenerRol())}
+            titulo="Factura / Comprobante Adjunto"
+          />
 
         </div>
       )}

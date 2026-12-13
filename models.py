@@ -5,6 +5,7 @@ from sqlalchemy import true as sa_true
 from sqlalchemy.orm import backref, relationship
 from database import Base
 from constantes import (
+    CanalControl,
     CategoriaProveedor,
     ClaseAduanera,
     EstadoDam,
@@ -14,9 +15,15 @@ from constantes import (
     EstadoRegistro,
     Moneda,
     StatusLlegada,
+    TipoEntidadAdjunto,
     TipoGasto,
     TipoValor,
 )
+
+
+def _sql_in(enum_cls) -> str:
+    """Construye la lista SQL `'A', 'B'` desde un StrEnum sin escribir literales a mano."""
+    return ", ".join(f"'{m.value}'" for m in enum_cls)
 
 # Índices únicos parciales: la base impide por sí sola los duplicados que la aplicación también revisa
 # (la revisión de la aplicación sola no basta si dos personas guardan a la vez).
@@ -130,6 +137,7 @@ class VoucherBancario(Base):
         CheckConstraint("monto_total > 0", name="ck_voucher_monto_total_positivo"),
         CheckConstraint("saldo_disponible >= 0", name="ck_voucher_saldo_no_negativo"),
         CheckConstraint("saldo_disponible <= monto_total", name="ck_voucher_saldo_no_supera_total"),
+        CheckConstraint(f"moneda IN ({_sql_in(Moneda)})", name="ck_voucher_moneda"),
         Index("idx_voucher_fecha_estado", "fecha_transferencia", "estado_registro"),
         Index("idx_voucher_importador", "id_importador"),
         Index("idx_voucher_banco", "banco_id"),
@@ -152,6 +160,8 @@ class VoucherBancario(Base):
 class MaestroImportacion(Base):
     __tablename__ = "maestro_importaciones"
     __table_args__ = (
+        CheckConstraint(f"tipo_valor IS NULL OR tipo_valor IN ({_sql_in(TipoValor)})", name="ck_maestro_tipo_valor"),
+        CheckConstraint(f"status_llegada IS NULL OR status_llegada IN ({_sql_in(StatusLlegada)})", name="ck_maestro_status_llegada"),
         Index("idx_maestro_created_id", "created_at", "id_maestro"),
         Index("idx_maestro_importador", "id_importador"),
         Index("idx_maestro_agente", "id_agente"),
@@ -201,6 +211,7 @@ class MaestroImportacion(Base):
 class DetalleDam(Base):
     __tablename__ = "detalle_dams"
     __table_args__ = (
+        CheckConstraint(f"canal_control IS NULL OR canal_control IN ({_sql_in(CanalControl)})", name="ck_dam_canal_control"),
         Index("idx_dam_maestro", "id_maestro"),
         Index("idx_dam_numero_trgm", "numero_de_dam", postgresql_using="gin",
               postgresql_ops={"numero_de_dam": "gin_trgm_ops"}),
@@ -227,6 +238,8 @@ class RegistroGasto(Base):
     __tablename__ = "registro_gastos"
     __table_args__ = (
         CheckConstraint("monto_original > 0", name="ck_gasto_monto_original_positivo"),
+        CheckConstraint(f"moneda IN ({_sql_in(Moneda)})", name="ck_gasto_moneda"),
+        CheckConstraint(f"estado_pago IS NULL OR estado_pago IN ({_sql_in(EstadoPago)})", name="ck_gasto_estado_pago"),
         Index("idx_gasto_emision_id", "fecha_emision", "id_gasto"),
         Index("idx_gasto_dam_created", "id_dam", "created_at"),
         Index("idx_gasto_proveedor", "id_proveedor"),
@@ -267,6 +280,7 @@ class RegistroPago(Base):
         CheckConstraint("importe > 0", name="ck_pago_importe_positivo"),
         CheckConstraint("monto_moneda_origen > 0", name="ck_pago_monto_origen_positivo"),
         CheckConstraint("tipo_cambio > 0", name="ck_pago_tc_positivo"),
+        CheckConstraint(f"moneda IN ({_sql_in(Moneda)})", name="ck_pago_moneda"),
         Index("idx_pago_fecha_id", "fecha_pago", "id_pago"),
         Index("idx_pago_gasto", "id_gasto"),
         Index("idx_pago_voucher", "voucher_id"),
@@ -465,4 +479,26 @@ class RegistroIdempotencia(Base):
     clave_idempotencia = Column(String(100), primary_key=True, index=True, unique=True)
     endpoint = Column(String(255), nullable=False)
     respuesta_json = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+# --- 6. ADJUNTOS (PDF / IMÁGENES DE FACTURAS Y VOUCHERS) ---
+class Adjunto(Base):
+    __tablename__ = "adjuntos"
+    __table_args__ = (
+        CheckConstraint("tamano_bytes > 0", name="ck_adjunto_tamano_positivo"),
+        CheckConstraint(
+            f"entidad_tipo IN ('{TipoEntidadAdjunto.GASTO.value}', '{TipoEntidadAdjunto.VOUCHER.value}')",
+            name="ck_adjunto_entidad_tipo",
+        ),
+        Index("idx_adjunto_entidad", "entidad_tipo", "entidad_id"),
+    )
+    id_adjunto = Column(Integer, primary_key=True, index=True)
+    entidad_tipo = Column(String(20), nullable=False)
+    entidad_id = Column(Integer, nullable=False)
+    nombre_original = Column(String(255), nullable=False)
+    nombre_guardado = Column(String(120), unique=True, nullable=False)
+    tipo_mime = Column(String(100), nullable=False)
+    tamano_bytes = Column(Integer, nullable=False)
+    subido_por = Column(Integer, ForeignKey("usuarios.id_usuario"), nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)

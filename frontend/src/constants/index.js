@@ -112,3 +112,8 @@ export const TIPO_GASTO = Object.freeze({
   POST_LEVANTE: 'POST_LEVANTE',
   EXTRAORDINARIO: 'EXTRAORDINARIO',
 });
+
+export const TIPO_ENTIDAD_ADJUNTO = Object.freeze({
+  GASTO: 'GASTO',
+  VOUCHER: 'VOUCHER',
+});
