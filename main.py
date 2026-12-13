@@ -1,16 +1,25 @@
 import os
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
 from slowapi.errors import RateLimitExceeded
 from slowapi import _rate_limit_exceeded_handler
 
 from fastapi.responses import JSONResponse
 from security import COOKIE_SESION, COOKIE_SECURE, CSRF_HEADER
-from dependencies import limiter
+from dependencies import get_db, limiter
 from services.errores import ErrorDeNegocio
 from services.mensajes_validacion import traducir_errores
+from services.observabilidad import (
+    configurar_logging,
+    normalizar_request_id,
+    request_id_actual,
+    verificar_salud,
+)
 from routers import auditoria, auth, catalogos, finanzas, integraciones, operaciones, reportes, usuarios
+
+logger = configurar_logging()
 
 # La documentación interactiva (/docs, /redoc, /openapi.json) expone el mapa completo de la API.
 # Desactivada por defecto; para desarrollo, definir ENABLE_DOCS=true en el .env
@@ -89,6 +98,22 @@ async def cabeceras_de_seguridad(request: Request, call_next):
     return respuesta
 
 
+@app.middleware("http")
+async def trazabilidad_peticion(request: Request, call_next):
+    """Asigna un X-Request-ID a cada petición, lo propaga al log (logs/erp.log) y lo devuelve en cabecera."""
+    req_id = normalizar_request_id(request.headers.get("X-Request-ID"))
+    token = request_id_actual.set(req_id)
+    try:
+        respuesta = await call_next(request)
+    except Exception:
+        logger.exception("Error no controlado en %s %s", request.method, request.url.path)
+        raise
+    finally:
+        request_id_actual.reset(token)
+    respuesta.headers["X-Request-ID"] = req_id
+    return respuesta
+
+
 # Inclusión de Routers Modulares (Arquitectura Limpia / Strangler Fig)
 app.include_router(auth.router)
 app.include_router(catalogos.router)
@@ -102,3 +127,13 @@ app.include_router(auditoria.router)
 @app.get("/")
 def ruta_principal():
     return {"mensaje": "¡Servidor de Importaciones funcionando al 100%!"}
+
+
+@app.get("/health", tags=["Sistema"])
+def estado_del_sistema(db: Session = Depends(get_db)):
+    """Chequeo de salud del servidor y PostgreSQL (sin exponer credenciales)."""
+    try:
+        return verificar_salud(db)
+    except Exception:
+        logger.exception("Fallo en verificación /health contra la base de datos")
+        return JSONResponse(status_code=503, content={"estado": "error", "base_de_datos": "no_disponible"})

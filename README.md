@@ -136,6 +136,25 @@ Con `TEST_DATABASE_URL` (y `E2E_DATABASE_URL` para `npm run e2e`) se corren tamb
 PostgreSQL y en navegador. **Esas bases deben ser desechables y su nombre debe contener "test":
 las pruebas borran todo su contenido.** GitHub Actions corre todo en cada subida.
 
+## Despliegue en producción (oficina, sin Vite dev)
+
+Para usar el sistema en oficina sin abrir el servidor de desarrollo de Vite (`npm run dev`), instale
+[Caddy](https://caddyserver.com/) una sola vez (`winget install CaddyServer.Caddy`) y ejecute desde la raíz:
+
+```powershell
+.\scripts\iniciar_produccion.ps1 -Recompilar
+```
+
+El script compila `frontend/dist` apuntando a `/api`, levanta `uvicorn` en `127.0.0.1:8000` y sirve la aplicación
+desde `Caddyfile` (por defecto en `:8080`, con compresión y cabeceras CSP). Para HTTPS local/LAN, pase
+`-Direccion "https://erp.oficina.local"` y active `COOKIE_SECURE=true` en `.env`.
+
+### Diagnóstico y registros de error
+
+- **Archivo de errores:** `logs/erp.log` (rotación diaria automática; conserva 30 días). Cada error interno muestra un código de referencia y cada petición lleva su `X-Request-ID` en la misma línea del log.
+- **Chequeo de salud:** `GET /health` comprueba la conexión a PostgreSQL, latencia y revisión de Alembic activa.
+- **Cuadre financiero (solo lectura):** `python scripts/verificar_cuadre.py` verifica que el saldo de cada voucher y el estado de cada gasto cuadren con sus pagos activos.
+
 ## Para quien continúe el desarrollo
 
 Lea primero [`AGENTS.md`](AGENTS.md): explica la estructura del código, las reglas obligatorias (valores fijos,

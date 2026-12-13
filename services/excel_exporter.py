@@ -1,6 +1,6 @@
 import io
+import secrets
 import time
-import random
 from datetime import date, datetime
 from decimal import Decimal
 import openpyxl
@@ -16,7 +16,7 @@ def generar_ticket_reporte(prefijo: str = "REP") -> str:
     evitando el uso de fechas para no confundir al usuario en descargas recurrentes.
     """
     semilla = int(time.time() * 100) % 90000 + 10000
-    sub = random.randint(10, 99)
+    sub = secrets.randbelow(90) + 10
     return f"{prefijo}-{semilla}{sub}"
 
 # En .xlsx, openpyxl solo convierte en fórmula el texto que empieza con '='. (Los prefijos +, -, @ son

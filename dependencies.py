@@ -59,9 +59,9 @@ def get_current_user(request: Request, bearer: Optional[str] = Depends(oauth2_sc
             status_code=status.HTTP_401_UNAUTHORIZED, 
             detail="El token ha expirado", 
             headers={"WWW-Authenticate": "Bearer"}
-        )
+        ) from None
     except InvalidTokenError:
-        raise credenciales_exception
+        raise credenciales_exception from None
         
     jti = payload.get("jti")
     if jti and db.get(models.SesionRevocada, jti):

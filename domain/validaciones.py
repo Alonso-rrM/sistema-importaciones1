@@ -36,7 +36,7 @@ _PESOS_RUC = (5, 4, 3, 2, 7, 6, 5, 4, 3, 2)
 
 def digito_verificador_ruc(primeros_diez: str) -> int:
     """Dígito verificador del RUC (módulo 11 de SUNAT) a partir de sus 10 primeros dígitos."""
-    suma = sum(int(digito) * peso for digito, peso in zip(primeros_diez, _PESOS_RUC))
+    suma = sum(int(digito) * peso for digito, peso in zip(primeros_diez, _PESOS_RUC, strict=True))
     resto = 11 - suma % 11
     return {10: 0, 11: 1}.get(resto, resto)
 

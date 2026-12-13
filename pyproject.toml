@@ -6,15 +6,21 @@ target-version = "py311"
 extend-exclude = ["frontend", "alembic/versions"]
 
 [tool.ruff.lint]
-# Línea base: errores reales (nombres indefinidos, imports y variables sin usar, sintaxis) y
-# sentencias mal formadas. El estilo (largo de línea, espacios) se incorporará por fases.
-select = ["F", "E4", "E7", "E9"]
+# Errores reales (F/E4/E7/E9), bugs sutiles (B: flake8-bugbear) y seguridad (S: Bandit).
+select = ["F", "E4", "E7", "E9", "B", "S"]
+# B008: FastAPI usa Depends()/Query()/File() como valores por defecto de firma por diseño.
+ignore = ["B008"]
 
 [tool.ruff.lint.per-file-ignores]
+# Pruebas: assert (S101), claves ficticias (S105/S106) y subprocess del propio runner (S603).
+"tests/*.py" = ["S101", "S105", "S106", "S603"]
 # Scripts que ajustan sys.path / variables de entorno ANTES de importar la aplicación.
-"tests/verif_seguridad.py" = ["E401", "E402", "E701", "E702"]
-"tests/conftest.py" = ["E402"]
+"tests/verif_seguridad.py" = ["E401", "E402", "E701", "E702", "S101", "S105", "S106", "S110", "S603"]
+"tests/conftest.py" = ["E402", "S101", "S105", "S106"]
 "scripts/*.py" = ["E402"]
+"scripts/preparar_base_e2e.py" = ["E402", "S105", "S106", "S603"]
+# verificar_valores.py solo interpola nombres de tabla/columna definidos en constantes internas.
+"scripts/verificar_valores.py" = ["E402", "S608"]
 "alembic/env.py" = ["E402"]
 
 [tool.pytest.ini_options]

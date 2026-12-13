@@ -51,6 +51,9 @@ def main():
         sys.exit(1)
 
     print(f"Creando esquema en {destino} ...")
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as conn:
+            conn.execute(sa.text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
     Base.metadata.create_all(engine)
 
     cfg = Config(os.path.join(RAIZ, "alembic.ini"))

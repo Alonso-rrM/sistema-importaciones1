@@ -1,6 +1,6 @@
 import datetime
 # Agregamos 'Boolean' a las importaciones para el ZAJUSTE
-from sqlalchemy import Column, Integer, String, Numeric, Date, ForeignKey, DateTime, Text, Boolean, JSON, Index, text
+from sqlalchemy import CheckConstraint, Column, Integer, String, Numeric, Date, ForeignKey, DateTime, Text, Boolean, JSON, Index, text
 from sqlalchemy import true as sa_true
 from sqlalchemy.orm import backref, relationship
 from database import Base
@@ -127,9 +127,14 @@ class VoucherBancario(Base):
     estado_registro = Column(String(20), default=EstadoRegistro.ACTIVO)
 
     __table_args__ = (
+        CheckConstraint("monto_total > 0", name="ck_voucher_monto_total_positivo"),
+        CheckConstraint("saldo_disponible >= 0", name="ck_voucher_saldo_no_negativo"),
+        CheckConstraint("saldo_disponible <= monto_total", name="ck_voucher_saldo_no_supera_total"),
         Index("idx_voucher_fecha_estado", "fecha_transferencia", "estado_registro"),
         Index("idx_voucher_importador", "id_importador"),
         Index("idx_voucher_banco", "banco_id"),
+        Index("idx_voucher_num_op_trgm", "numero_operacion", postgresql_using="gin",
+              postgresql_ops={"numero_operacion": "gin_trgm_ops"}),
         # Mismo depósito (banco + N° de operación, sin importar mayúsculas ni espacios) una sola vez entre los activos
         Index(INDICE_VOUCHER_UNICO, "banco_id", text("upper(btrim(numero_operacion))"), unique=True,
               postgresql_where=_SOLO_ACTIVOS),
@@ -152,6 +157,10 @@ class MaestroImportacion(Base):
         Index("idx_maestro_agente", "id_agente"),
         Index("idx_maestro_proveedor", "id_proveedor"),
         Index("idx_maestro_almacen", "id_almacen"),
+        Index("idx_maestro_factura_trgm", "numero_factura", postgresql_using="gin",
+              postgresql_ops={"numero_factura": "gin_trgm_ops"}),
+        Index("idx_maestro_cont_trgm", "n_cont_fisico", postgresql_using="gin",
+              postgresql_ops={"n_cont_fisico": "gin_trgm_ops"}),
     )
     id_maestro = Column(Integer, primary_key=True, index=True)
     numero_factura = Column(String(100), unique=True, nullable=False)
@@ -193,6 +202,8 @@ class DetalleDam(Base):
     __tablename__ = "detalle_dams"
     __table_args__ = (
         Index("idx_dam_maestro", "id_maestro"),
+        Index("idx_dam_numero_trgm", "numero_de_dam", postgresql_using="gin",
+              postgresql_ops={"numero_de_dam": "gin_trgm_ops"}),
     )
     id_dam = Column(Integer, primary_key=True, index=True)
     id_maestro = Column(Integer, ForeignKey("maestro_importaciones.id_maestro"), nullable=False)
@@ -215,12 +226,15 @@ class DetalleDam(Base):
 class RegistroGasto(Base):
     __tablename__ = "registro_gastos"
     __table_args__ = (
+        CheckConstraint("monto_original > 0", name="ck_gasto_monto_original_positivo"),
         Index("idx_gasto_emision_id", "fecha_emision", "id_gasto"),
         Index("idx_gasto_dam_created", "id_dam", "created_at"),
         Index("idx_gasto_proveedor", "id_proveedor"),
         Index("idx_gasto_concepto", "id_concepto"),
         Index("idx_gasto_tipo_doc", "id_tipo_doc"),
         Index("idx_gasto_estado_pago", "estado_pago"),
+        Index("idx_gasto_num_doc_trgm", "numero_documento", postgresql_using="gin",
+              postgresql_ops={"numero_documento": "gin_trgm_ops"}),
         # Un mismo comprobante del mismo proveedor (y tipo) una sola vez entre los gastos activos
         Index(INDICE_GASTO_DOCUMENTO_UNICO, "id_proveedor", "id_tipo_doc", "numero_documento", unique=True,
               postgresql_where=_GASTO_CON_DOCUMENTO),
@@ -250,6 +264,9 @@ class RegistroGasto(Base):
 class RegistroPago(Base):
     __tablename__ = "registro_pagos"
     __table_args__ = (
+        CheckConstraint("importe > 0", name="ck_pago_importe_positivo"),
+        CheckConstraint("monto_moneda_origen > 0", name="ck_pago_monto_origen_positivo"),
+        CheckConstraint("tipo_cambio > 0", name="ck_pago_tc_positivo"),
         Index("idx_pago_fecha_id", "fecha_pago", "id_pago"),
         Index("idx_pago_gasto", "id_gasto"),
         Index("idx_pago_voucher", "voucher_id"),
