@@ -1,0 +1,2 @@
+# Conservar BOM UTF-8 y saltos CRLF exactos en scripts PowerShell (Windows PowerShell 5.1)
+*.ps1 -text
