@@ -72,7 +72,10 @@ const Reportes = () => {
     }
   };
 
-  const pipeline = data?.pipeline_logistico || { en_transito: 0, en_puerto: 0, en_almacen: 0, con_levante: 0, total_contenedores: 0 };
+  const pipeline = data?.pipeline_logistico || {
+    en_transito: 0, en_puerto: 0, en_almacen_temporal_y_retiro: 0, en_almacen_final: 0,
+    en_almacen: 0, con_levante: 0, total_contenedores: 0,
+  };
   const semaforoUSD = data?.semaforo_tesoreria?.usd || { HASTA_7_DIAS: 0, DE_8_A_30_DIAS: 0, MAS_DE_30_DIAS: 0, total_deuda: 0 };
   const semaforoPEN = data?.semaforo_tesoreria?.pen || { HASTA_7_DIAS: 0, DE_8_A_30_DIAS: 0, MAS_DE_30_DIAS: 0, total_deuda: 0 };
   const etapas = data?.distribucion_etapas || {};
