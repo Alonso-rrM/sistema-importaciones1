@@ -1,18 +1,23 @@
 """
-Cliente de la consulta de RUC (SUNAT a través de ApiPeru).
+Cliente de consultas a SUNAT a través de ApiPeru (RUC y Tipo de Cambio oficial).
 
 Toda la comunicación con el servicio externo está aquí: la ruta HTTP solo traduce el resultado.
 Si algún día se cambia de proveedor, se modifica este archivo y nada más.
 """
 import os
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 import requests
 
+from constantes import Moneda
 from domain.razon_social import acortar_razon_social
 from domain.validaciones import ValorInvalido, normalizar_ruc
 
 URL_CONSULTA_RUC = "https://apiperu.dev/api/ruc/{ruc}"
+URL_CONSULTA_TC = "https://apiperu.dev/api/tipo-de-cambio"
 TIEMPO_ESPERA_SEGUNDOS = 5
+TRES_DECIMALES = Decimal("0.001")
 
 # Estado y condición del contribuyente SEGÚN SUNAT (no son valores del sistema).
 ESTADO_CONTRIBUYENTE_ACTIVO = "ACTIVO"  # literal-permitido: dato de SUNAT
@@ -79,4 +84,71 @@ def consultar_ruc(ruc: str) -> dict:
         "nombre_sugerido": acortar_razon_social(razon_social),
         "estado": estado,
         "condicion": condicion,
+    }
+
+
+ErrorConsultaSunat = ErrorConsultaRuc
+
+
+def _parsear_tc_sunat(valor) -> Decimal | None:
+    if valor is None:
+        return None
+    try:
+        dec = Decimal(str(valor).strip()).quantize(TRES_DECIMALES, rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError):
+        return None
+    return dec if dec > 0 else None
+
+
+def consultar_tipo_cambio_sunat(fecha: date | None = None) -> dict:
+    """
+    Consulta el tipo de cambio oficial SUNAT (USD/PEN) para una fecha (por defecto hoy) vía ApiPeru.
+    Devuelve fecha consultada, fecha publicada por SUNAT y precios de compra/venta exactos (3 decimales).
+    """
+    fecha_consulta = fecha or date.today()
+    if fecha_consulta > date.today():
+        raise ErrorConsultaSunat(400, "No se puede consultar el tipo de cambio de una fecha futura.")
+
+    token = os.getenv("SUNAT_API_TOKEN")
+    if not token:
+        raise ErrorConsultaSunat(500, "Token de SUNAT (ApiPeru) no configurado en el servidor.")
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    try:
+        response = requests.post(
+            URL_CONSULTA_TC,
+            headers=headers,
+            json={"fecha": fecha_consulta.isoformat(), "moneda": Moneda.USD},
+            timeout=TIEMPO_ESPERA_SEGUNDOS,
+        )
+    except requests.exceptions.RequestException:
+        raise ErrorConsultaSunat(503, "El servicio de consulta de tipo de cambio no está disponible temporalmente.") from None
+
+    if response.status_code == 404:
+        raise ErrorConsultaSunat(404, f"No se encontró tipo de cambio SUNAT para la fecha {fecha_consulta.isoformat()}.")
+    if response.status_code != 200:
+        raise ErrorConsultaSunat(502, "El servicio de consulta de tipo de cambio no respondió correctamente. Intente más tarde.")
+
+    try:
+        res_json = response.json()
+    except ValueError:
+        raise ErrorConsultaSunat(502, "El servicio de consulta de tipo de cambio respondió algo inesperado.") from None
+    if not isinstance(res_json, dict) or not res_json.get("success"):
+        raise ErrorConsultaSunat(404, f"No se encontró tipo de cambio SUNAT para la fecha {fecha_consulta.isoformat()}.")
+
+    data = res_json.get("data") or {}
+    compra = _parsear_tc_sunat(data.get("compra") if data.get("compra") is not None else data.get("precio_compra"))
+    venta = _parsear_tc_sunat(data.get("venta") if data.get("venta") is not None else data.get("precio_venta"))
+    if compra is None or venta is None:
+        raise ErrorConsultaSunat(502, "El servicio de consulta devolvió valores de tipo de cambio inválidos.")
+
+    return {
+        "fecha": fecha_consulta.isoformat(),
+        "fecha_sunat": data.get("fecha_sunat") or data.get("fecha") or fecha_consulta.isoformat(),
+        "precio_compra": f"{compra:.3f}",
+        "precio_venta": f"{venta:.3f}",
     }

@@ -54,3 +54,12 @@ export function restarMontosExactos(minuendo, sustraendo) {
   const b = aEnteroEscalado(sustraendo, 2) ?? 0n;
   return formatearCentavos(a - b);
 }
+
+/** Suma exacta de una lista de montos con 2 decimales, sin deriva binaria. */
+export function sumarMontosExactos(montos) {
+  let total = 0n;
+  for (const m of montos) {
+    total += aEnteroEscalado(m, 2) ?? 0n;
+  }
+  return formatearCentavos(total);
+}

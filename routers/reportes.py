@@ -58,39 +58,35 @@ def obtener_analytics_cockpit(
 
     maestros = db.query(models.MaestroImportacion).filter(*m_filtros).all()
 
-    en_transito = 0
-    en_puerto = 0
-    en_almacen_temporal = 0
-    pendiente_descarga = 0
-    en_almacen = 0
+    conteo_fisico = {estado: 0 for estado in StatusLlegada}
     con_levante = 0
 
     for m in maestros:
         # Control Documentario: Evaluar si ya cuenta con levante legal
         if m.estado_documentario in [EstadoDocumentario.CON_LEVANTE_PENDIENTE_INGRESO, EstadoDocumentario.ATENCION_TOTAL, EstadoDocumentario.EN_ALMACEN_PENDIENTE_OMC] or m.estado_levante == EstadoLevante.CON_LEVANTE:
             con_levante += 1
-            
-        # Control Físico: Cronómetro logístico
+
+        # Control Físico: Cronómetro logístico (todos los StatusLlegada mapeados explícitamente)
         status = m.status_llegada or StatusLlegada.EN_TRANSITO
-        if status == StatusLlegada.EN_TRANSITO:
-            en_transito += 1
-        elif status == StatusLlegada.EN_PUERTO:
-            en_puerto += 1
-        elif status == StatusLlegada.EN_ALMACEN_TEMPORAL:
-            en_almacen_temporal += 1
-        elif status == StatusLlegada.PENDIENTE_DESCARGA:
-            pendiente_descarga += 1
-        elif status == StatusLlegada.EN_ALMACEN:
-            en_almacen += 1
-        else:
-            en_transito += 1
+        if status in conteo_fisico:
+            conteo_fisico[status] += 1
+
+    en_transito = conteo_fisico[StatusLlegada.EN_TRANSITO]
+    en_puerto = conteo_fisico[StatusLlegada.EN_PUERTO]
+    en_almacen_temporal = conteo_fisico[StatusLlegada.EN_ALMACEN_TEMPORAL]
+    pendiente_descarga = conteo_fisico[StatusLlegada.PENDIENTE_DESCARGA]
+    retiro_programado = conteo_fisico[StatusLlegada.RETIRO_PROGRAMADO]
+    en_almacen = conteo_fisico[StatusLlegada.EN_ALMACEN]
+    en_almacen_temporal_y_retiro = en_almacen_temporal + pendiente_descarga + retiro_programado
 
     pipeline_logistico = {
         "en_transito": en_transito,
         "en_puerto": en_puerto,
         "en_almacen_temporal": en_almacen_temporal,
         "pendiente_descarga": pendiente_descarga,
-        "en_almacen": en_almacen + en_almacen_temporal + pendiente_descarga,
+        "retiro_programado": retiro_programado,
+        "en_almacen_temporal_y_retiro": en_almacen_temporal_y_retiro,
+        "en_almacen": en_almacen + en_almacen_temporal_y_retiro,
         "en_almacen_final": en_almacen,
         "con_levante": con_levante,
         "total_contenedores": len(maestros)

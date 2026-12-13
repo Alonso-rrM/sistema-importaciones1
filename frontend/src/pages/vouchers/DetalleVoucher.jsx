@@ -1,6 +1,8 @@
 /** Panel derecho de Vouchers: cabecera, KPIs financieros, detalle con pagos vinculados o formulario. */
 import { AlertTriangle, Banknote, FileText, Pencil, Plus, Ticket, Trash2 } from 'lucide-react';
-import { MONEDA } from '../../constants';
+import { MONEDA, ROL, TIPO_ENTIDAD_ADJUNTO } from '../../constants';
+import SeccionAdjuntos from '../../components/SeccionAdjuntos';
+import { obtenerRol } from '../../utils/session';
 import FormularioVoucher from './FormularioVoucher';
 import PagosDelVoucher from './PagosDelVoucher';
 
@@ -184,6 +186,14 @@ export default function DetalleVoucher({
               )}
 
               <PagosDelVoucher key={selectedVoucher.id_voucher} voucher={selectedVoucher} onPagoReversado={onPagoReversado} />
+
+              <SeccionAdjuntos
+                key={`adj-voucher-${selectedVoucher.id_voucher}`}
+                entidadTipo={TIPO_ENTIDAD_ADJUNTO.VOUCHER}
+                entidadId={selectedVoucher.id_voucher}
+                puedeEditar={[ROL.SUPERADMIN, ROL.FINANZAS].includes(obtenerRol())}
+                titulo="Constancia Bancaria Adjunta (PDF / Foto)"
+              />
             </div>
           ) : (
             <FormularioVoucher

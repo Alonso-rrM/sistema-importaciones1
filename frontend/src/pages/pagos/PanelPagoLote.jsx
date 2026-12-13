@@ -1,0 +1,377 @@
+/**
+ * Panel derecho de Pago por Lote: liquida múltiples gastos del MISMO importador contra un único voucher
+ * bancario en una transacción atómica (`POST /pagos/lote`) con vista previa en vivo del saldo restante.
+ */
+import { useCallback, useState } from 'react';
+import Select from 'react-select';
+import { Banknote, Layers, ShieldCheck, X } from 'lucide-react';
+import api from '../../services/api';
+import useConsulta from '../../hooks/useConsulta';
+import { ESTILO_SELECT_MORADO as ESTILO_SELECT } from '../../components/estilosSelect';
+import { MONEDA } from '../../constants';
+import { mensajeDeError, useInteraccion } from '../../context/interaccion';
+import { convertirMonedaExacta, restarMontosExactos, sumarMontosExactos } from '../../utils/moneda';
+import { validarMonto } from '../../utils/validaciones';
+import { nuevaClaveIdempotencia } from '../../utils/idempotencia';
+
+const hoy = () => new Date().toISOString().split('T')[0];
+
+function saldoTextoGasto(gasto) {
+  const saldo = parseFloat(gasto?.saldo_pendiente ?? gasto?.monto_original ?? 0);
+  return saldo > 0 ? saldo.toFixed(2) : '0.00';
+}
+
+export default function PanelPagoLote({
+  gastos, bancos, tcSugerido, esUsuarioOperaciones, onPagoRegistrado, onQuitarGasto, onLimpiarLote,
+}) {
+  const { avisar, confirmar } = useInteraccion();
+  const [voucherId, setVoucherId] = useState(null);
+  const [fechaPago, setFechaPago] = useState(hoy);
+  const [tipoCambio, setTipoCambio] = useState(tcSugerido);
+  const [importesPorGasto, setImportesPorGasto] = useState({});
+  const [idempotencyKey, setIdempotencyKey] = useState(nuevaClaveIdempotencia);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [mensajeError, setMensajeError] = useState(null);
+
+  const idImportador = gastos[0]?.id_importador;
+  const nombreImportador = gastos[0]?.importador_nombre || 'N/A';
+
+  const consultarVouchers = useCallback(async (signal) => {
+    const res = await api.get(`/vouchers/?saldo_mayor_cero=true&id_importador=${idImportador}&limit=100`, { signal });
+    const nombresBancos = Object.fromEntries(bancos.map((b) => [b.id_banco, b.nombre]));
+    return (res.data?.data || []).map((v) => ({
+      value: v.id_voucher,
+      label: `${nombresBancos[v.banco_id] || 'Banco'} · Op: ${v.numero_operacion} (Saldo: ${v.moneda} ${parseFloat(v.saldo_disponible).toFixed(2)})`,
+      voucher: v,
+    }));
+  }, [idImportador, bancos]);
+
+  const { datos: opcionesVouchers, cargando: isLoadingVouchers } = useConsulta(
+    idImportador ? consultarVouchers : null,
+    { inicial: [], alFallar: (error) => console.error('Error al cargar vouchers para lote:', error) },
+  );
+
+  const voucherSeleccionado = opcionesVouchers.find((op) => op.value === voucherId)?.voucher || null;
+  const monedaVoucher = voucherSeleccionado?.moneda || gastos[0]?.moneda || MONEDA.USD;
+  const simboloVoucher = monedaVoucher === MONEDA.PEN ? 'S/' : '$';
+  const requiereTipoCambio = gastos.some((g) => g.moneda !== monedaVoucher);
+
+  const filas = gastos.map((g) => {
+    const importeTexto = importesPorGasto[g.id_gasto] ?? saldoTextoGasto(g);
+    const debitoVoucher = convertirMonedaExacta(importeTexto, g.moneda, monedaVoucher, tipoCambio);
+    return { gasto: g, importeTexto, debitoVoucher };
+  });
+
+  const totalDebitoVoucher = sumarMontosExactos(filas.map((f) => f.debitoVoucher));
+  const saldoVoucherTexto = voucherSeleccionado ? parseFloat(voucherSeleccionado.saldo_disponible).toFixed(2) : null;
+  const saldoRestanteVoucher = saldoVoucherTexto !== null
+    ? restarMontosExactos(saldoVoucherTexto, totalDebitoVoucher)
+    : null;
+  const saldoInsuficiente = saldoRestanteVoucher !== null && parseFloat(saldoRestanteVoucher) < 0;
+
+  const actualizarImporte = (idGasto, valor) => {
+    setImportesPorGasto((prev) => ({ ...prev, [idGasto]: valor }));
+  };
+
+  const procesarLote = async (e) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+    if (esUsuarioOperaciones) {
+      avisar('Operación denegada: Solo Tesorería o el Administrador pueden liquidar pagos.', 'advertencia');
+      return;
+    }
+    if (!voucherSeleccionado) {
+      setMensajeError('Debe seleccionar un Voucher bancario con saldo disponible.');
+      return;
+    }
+    if (saldoInsuficiente) {
+      setMensajeError(
+        `Saldo insuficiente en el voucher (${monedaVoucher} ${saldoVoucherTexto} disponibles frente a ${monedaVoucher} ${totalDebitoVoucher} requeridos).`,
+      );
+      return;
+    }
+
+    for (const fila of filas) {
+      const check = validarMonto(fila.importeTexto, { etiqueta: `El importe del gasto #${fila.gasto.id_gasto}` });
+      if (check.error) {
+        setMensajeError(check.error);
+        return;
+      }
+    }
+
+    const detalleGastos = filas
+      .map((f) => `• #${f.gasto.id_gasto} (${f.gasto.maestro_factura || '-'} · ${f.gasto.concepto_nombre || 'Gasto'}): ${f.gasto.moneda} ${parseFloat(f.importeTexto).toFixed(2)}`)
+      .join('\n');
+
+    const confirmado = await confirmar({
+      titulo: `Confirmar pago por lote (${filas.length} gastos)`,
+      mensaje:
+        `Importador:  ${nombreImportador}\n` +
+        `Voucher:  Op. ${voucherSeleccionado.numero_operacion} (${monedaVoucher})\n` +
+        `Total a descontar del voucher:  ${monedaVoucher} ${totalDebitoVoucher}\n` +
+        `Saldo restante estimado:  ${monedaVoucher} ${saldoRestanteVoucher}\n` +
+        (requiereTipoCambio ? `Tipo de cambio aplicado:  ${tipoCambio}\n` : '') +
+        `\nObligaciones incluidas:\n${detalleGastos}\n\n` +
+        'Todos los pagos se registrarán de forma atómica (si falla uno, no se descuenta nada).',
+      textoAceptar: `Liquidar ${filas.length} gastos`,
+    });
+    if (!confirmado) return;
+
+    setIsSubmitting(true);
+    setMensajeError(null);
+    try {
+      const items = filas.map((f) => ({
+        id_gasto: f.gasto.id_gasto,
+        moneda: f.gasto.moneda,
+        importe: String(f.importeTexto),
+        tipo_cambio: f.gasto.moneda !== monedaVoucher ? String(tipoCambio) : '1',
+        pago_moneda_cruzada: false,
+        monto_moneda_origen: null,
+      }));
+
+      const res = await api.post(
+        '/pagos/lote',
+        { voucher_id: voucherSeleccionado.id_voucher, fecha_pago: fechaPago || null, items },
+        { headers: { 'Idempotency-Key': idempotencyKey } },
+      );
+
+      const n = res.data?.pagos?.length || filas.length;
+      avisar(
+        `✅ Lote liquidado: ${n} gastos pagados · Total debitado: ${monedaVoucher} ${parseFloat(res.data?.total_debitado_voucher ?? totalDebitoVoucher).toFixed(2)}.`,
+        'exito',
+      );
+      setIdempotencyKey(nuevaClaveIdempotencia());
+      onLimpiarLote();
+      await onPagoRegistrado();
+    } catch (error) {
+      setMensajeError(`Error en pago por lote: ${mensajeDeError(error, 'No se pudo procesar el lote.')}`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <section className="lg:col-span-7 flex flex-col bg-slate-900 border border-purple-500/40 rounded-xl overflow-hidden shadow-xl min-h-0">
+      <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-5 space-y-4">
+
+        {/* CABECERA DEL LOTE */}
+        <div className="bg-purple-950/30 border border-purple-500/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-purple-500/20 border border-purple-500/40 flex items-center justify-center">
+              <Layers size={18} className="text-purple-300" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-white tracking-tight">
+                Pago por Lote · {filas.length} obligaciones seleccionadas
+              </h2>
+              <p className="text-xs text-purple-200/80">
+                Importador: <span className="font-semibold text-white">{nombreImportador}</span>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onLimpiarLote}
+            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 cursor-pointer"
+          >
+            Cancelar lote
+          </button>
+        </div>
+
+        {mensajeError && (
+          <div className="p-3.5 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-base">⚠️</span>
+              <span>{mensajeError}</span>
+            </div>
+            <button type="button" onClick={() => setMensajeError(null)} className="text-rose-400 hover:text-white">✕</button>
+          </div>
+        )}
+
+        <form onSubmit={procesarLote} className="space-y-4">
+          {/* SELECTOR DE VOUCHER, FECHA Y TC */}
+          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5 flex items-center justify-between">
+                <span>Voucher Bancario Único ({nombreImportador}) *</span>
+                {isLoadingVouchers && <span className="text-purple-400 text-[10px] animate-pulse">Cargando vouchers...</span>}
+              </label>
+              <Select
+                options={opcionesVouchers}
+                value={opcionesVouchers.find((op) => op.value === voucherId) || null}
+                onChange={(op) => setVoucherId(op ? op.value : null)}
+                placeholder="Seleccionar voucher con saldo para todo el lote..."
+                isClearable
+                styles={ESTILO_SELECT}
+                noOptionsMessage={() => 'No hay vouchers con saldo disponible para este importador'}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1">
+                  Fecha de Transferencia
+                </label>
+                <input
+                  type="date"
+                  value={fechaPago}
+                  onChange={(e) => setFechaPago(e.target.value)}
+                  className="w-full text-xs bg-slate-900 border border-slate-700 rounded-lg p-2 text-white focus:outline-none focus:border-purple-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1">
+                  Tipo de Cambio {requiereTipoCambio ? '(multimoneda)' : '(no requerido)'}
+                </label>
+                <input
+                  type="number"
+                  step="0.001"
+                  value={tipoCambio}
+                  onChange={(e) => setTipoCambio(e.target.value)}
+                  disabled={!requiereTipoCambio}
+                  className="w-full text-xs font-mono bg-slate-900 border border-slate-700 rounded-lg p-2 text-white disabled:bg-slate-950 disabled:text-slate-500 focus:outline-none focus:border-purple-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* TABLA DE GASTOS DEL LOTE */}
+          <div className="bg-slate-950/80 border border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                Detalle de obligaciones a liquidar
+              </span>
+              <span className="text-[11px] text-slate-400">
+                Puede editar el importe si desea pagar parcialmente algún gasto
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-900/80 text-[10px] uppercase text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Gasto / DAM</th>
+                    <th className="px-3 py-2 text-right">Saldo</th>
+                    <th className="px-3 py-2 text-right">Importe a Pagar</th>
+                    <th className="px-3 py-2 text-right">Débito ({monedaVoucher})</th>
+                    <th className="px-2 py-2 text-center"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {filas.map(({ gasto: g, importeTexto, debitoVoucher }) => {
+                    const simbolo = g.moneda === MONEDA.PEN ? 'S/' : '$';
+                    return (
+                      <tr key={g.id_gasto} className="hover:bg-slate-900/40">
+                        <td className="px-3 py-2">
+                          <div className="font-semibold text-slate-100 truncate max-w-[220px]">
+                            <span className="font-mono text-purple-400 mr-1.5">#{g.id_gasto}</span>
+                            {g.concepto_nombre || 'Gasto'}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-400 truncate max-w-[220px]">
+                            {g.maestro_factura || '-'} · DAM {g.dam_numero || '-'}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-slate-400 whitespace-nowrap">
+                          {simbolo} {saldoTextoGasto(g)}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <span className="text-[10px] font-mono text-slate-400">{g.moneda}</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={importeTexto}
+                              onChange={(e) => actualizarImporte(g.id_gasto, e.target.value)}
+                              className="w-24 text-xs font-mono font-bold bg-slate-900 border border-slate-700 rounded px-2 py-1 text-right text-emerald-400 focus:outline-none focus:border-purple-500"
+                            />
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-bold text-purple-300 whitespace-nowrap">
+                          {simboloVoucher} {debitoVoucher}
+                        </td>
+                        <td className="px-2 py-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => onQuitarGasto(g.id_gasto)}
+                            className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+                            title="Quitar del lote"
+                          >
+                            <X size={14} />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* RESUMEN EN VIVO DEL SALDO DEL VOUCHER */}
+          <div className={`grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl p-3.5 border ${
+            saldoInsuficiente
+              ? 'bg-rose-950/30 border-rose-500/40'
+              : 'bg-slate-950/80 border-slate-800'
+          }`}>
+            <div>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Total a debitar</span>
+              <span className="font-mono font-bold text-base text-purple-300 tabular-nums">
+                {simboloVoucher} {totalDebitoVoucher}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Disponible en voucher</span>
+              <span className="font-mono font-bold text-base text-slate-100 tabular-nums">
+                {saldoVoucherTexto !== null ? `${simboloVoucher} ${saldoVoucherTexto}` : 'Seleccione voucher'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Saldo restante tras lote</span>
+              <span className={`font-mono font-bold text-base tabular-nums ${
+                saldoRestanteVoucher === null
+                  ? 'text-slate-500'
+                  : saldoInsuficiente
+                    ? 'text-rose-400'
+                    : 'text-emerald-400'
+              }`}>
+                {saldoRestanteVoucher !== null ? `${simboloVoucher} ${saldoRestanteVoucher}` : '—'}
+              </span>
+              {saldoInsuficiente && (
+                <span className="block text-[10px] text-rose-400 font-semibold">Saldo insuficiente en el voucher</span>
+              )}
+            </div>
+          </div>
+
+          {/* BARRA DE ACCIÓN */}
+          <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono">
+              <ShieldCheck size={14} className="inline-block shrink-0 text-emerald-400" />
+              <span>Idempotency-Key:</span>
+              <span className="text-slate-300 truncate max-w-[140px]" title={idempotencyKey}>
+                {idempotencyKey.substring(0, 16)}...
+              </span>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSubmitting || esUsuarioOperaciones || !voucherSeleccionado || saldoInsuficiente}
+              className="px-6 py-2.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white rounded-lg text-xs font-bold tracking-wide transition-all shadow-lg shadow-purple-600/20 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+            >
+              {isSubmitting ? (
+                <>
+                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                  <span>Procesando Lote...</span>
+                </>
+              ) : (
+                <>
+                  <Banknote size={15} className="inline-block shrink-0" />
+                  <span>Confirmar Pago por Lote ({filas.length})</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+  );
+}

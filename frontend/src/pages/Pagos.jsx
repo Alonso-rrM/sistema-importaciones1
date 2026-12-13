@@ -11,10 +11,11 @@ import { avisoDeCarga, useInteraccion } from '../context/interaccion';
 import useConsulta from '../hooks/useConsulta';
 import useDebounce from '../hooks/useDebounce';
 import { obtenerRol } from '../utils/session';
-import { ROL } from '../constants';
+import { ESTADO_PAGO, ROL } from '../constants';
 import EncabezadoPagos from './pagos/EncabezadoPagos';
 import BandejaObligaciones, { FILTRO_PENDIENTES } from './pagos/BandejaObligaciones';
 import PanelLiquidacion from './pagos/PanelLiquidacion';
+import PanelPagoLote from './pagos/PanelPagoLote';
 import HistorialPagos from './pagos/HistorialPagos';
 import useHistorialPagos from './pagos/useHistorialPagos';
 import useTipoCambioDelDia from './pagos/useTipoCambioDelDia';
@@ -30,7 +31,9 @@ const Pagos = () => {
   const esUsuarioOperaciones = ![ROL.SUPERADMIN, ROL.FINANZAS].includes(userRole);
 
   const [activeTab, setActiveTab] = useState(PESTANA.REGISTRAR);
-  const { tcOficial, tcSugerido, registrar: registrarTcOficial } = useTipoCambioDelDia();
+  const {
+    tcOficial, tcSugerido, registrar: registrarTcOficial, consultarSunat, consultandoSunat,
+  } = useTipoCambioDelDia();
   const historial = useHistorialPagos(activeTab === PESTANA.HISTORIAL);
 
   const consultarBancos = useCallback(() => api.get('/bancos/').then((r) => r.data?.data || r.data || []), []);
@@ -60,6 +63,30 @@ const Pagos = () => {
   // Datos frescos del seleccionado tras un pago o una anulación (mismo gasto, sin reiniciar el panel)
   const gastoSeleccionado = gastos.find((g) => g.id_gasto === seleccion.gasto?.id_gasto) || seleccion.gasto;
 
+  // ----- Selección múltiple para Pago por Lote (mismo importador) -----
+  const [seleccionLote, setSeleccionLote] = useState([]);
+  const loteActualizado = seleccionLote
+    .map((s) => gastos.find((g) => g.id_gasto === s.id_gasto) || s)
+    .filter((g) => g.estado_pago !== ESTADO_PAGO.PAGADO);
+  const loteIds = new Set(loteActualizado.map((g) => g.id_gasto));
+  const enModoLote = !esUsuarioOperaciones && loteActualizado.length >= 2;
+
+  const toggleLote = (gasto) => {
+    if (gasto.estado_pago === ESTADO_PAGO.PAGADO) return;
+    setSeleccionLote((prev) => {
+      if (prev.some((g) => g.id_gasto === gasto.id_gasto)) {
+        return prev.filter((g) => g.id_gasto !== gasto.id_gasto);
+      }
+      if (prev.length > 0 && prev[0].id_importador !== gasto.id_importador) {
+        avisar('Solo puede agrupar en un mismo lote gastos del mismo importador.', 'advertencia');
+        return prev;
+      }
+      return [...prev, gasto];
+    });
+  };
+  const quitarDeLote = (idGasto) => setSeleccionLote((prev) => prev.filter((g) => g.id_gasto !== idGasto));
+  const limpiarLote = () => setSeleccionLote([]);
+
   const recargarGastos = () => recargar().catch((error) => avisoDeCarga(avisar, 'las obligaciones')(error));
 
   // ?gasto_id=... en la URL: abre esa obligación (por ejemplo, desde el botón "Pagar" de Gastos)
@@ -78,8 +105,14 @@ const Pagos = () => {
 
   return (
     <div className="flex-1 flex flex-col h-full bg-slate-950 text-slate-100 overflow-hidden font-sans">
-      <EncabezadoPagos tcOficial={tcOficial} onRegistrarTc={registrarTcOficial}
-        esUsuarioOperaciones={esUsuarioOperaciones} userRole={userRole} />
+      <EncabezadoPagos
+        tcOficial={tcOficial}
+        onRegistrarTc={registrarTcOficial}
+        onConsultarSunat={consultarSunat}
+        consultandoSunat={consultandoSunat}
+        esUsuarioOperaciones={esUsuarioOperaciones}
+        userRole={userRole}
+      />
 
       {/* SELECTOR DE PESTAÑAS TESORERÍA */}
       <div className="px-6 pt-2 bg-slate-900/60 border-b border-slate-800 flex items-center gap-2 shrink-0">
@@ -119,12 +152,26 @@ const Pagos = () => {
             busqueda={busqueda} setBusqueda={setBusqueda} filtro={filtro} setFiltro={setFiltro}
             pagina={pagina} setPagina={setPagina} limite={limite} setLimite={setLimite}
             totalPaginas={paginaGastos?.total_paginas || 1} totalRegistros={paginaGastos?.total_registros || 0}
+            loteIds={loteIds} onToggleLote={toggleLote} onLimpiarLote={limpiarLote} permitirLote={!esUsuarioOperaciones}
           />
-          <PanelLiquidacion
-            key={`${gastoSeleccionado?.id_gasto ?? 'ninguno'}-${seleccion.vez}`}
-            gasto={gastoSeleccionado} bancos={bancos} tcSugerido={tcSugerido}
-            esUsuarioOperaciones={esUsuarioOperaciones} onPagoRegistrado={recargarGastos}
-          />
+          {enModoLote ? (
+            <PanelPagoLote
+              key={`lote-${loteActualizado[0]?.id_importador ?? 'none'}`}
+              gastos={loteActualizado}
+              bancos={bancos}
+              tcSugerido={tcSugerido}
+              esUsuarioOperaciones={esUsuarioOperaciones}
+              onPagoRegistrado={recargarGastos}
+              onQuitarGasto={quitarDeLote}
+              onLimpiarLote={limpiarLote}
+            />
+          ) : (
+            <PanelLiquidacion
+              key={`${gastoSeleccionado?.id_gasto ?? 'ninguno'}-${seleccion.vez}`}
+              gasto={gastoSeleccionado} bancos={bancos} tcSugerido={tcSugerido}
+              esUsuarioOperaciones={esUsuarioOperaciones} onPagoRegistrado={recargarGastos}
+            />
+          )}
         </div>
       )}
 

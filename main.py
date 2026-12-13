@@ -17,7 +17,7 @@ from services.observabilidad import (
     request_id_actual,
     verificar_salud,
 )
-from routers import auditoria, auth, catalogos, finanzas, integraciones, operaciones, reportes, usuarios
+from routers import adjuntos, auditoria, auth, catalogos, finanzas, integraciones, operaciones, reportes, usuarios
 
 logger = configurar_logging()
 
@@ -123,6 +123,7 @@ app.include_router(reportes.router)
 app.include_router(usuarios.router)
 app.include_router(integraciones.router)
 app.include_router(auditoria.router)
+app.include_router(adjuntos.router)
 
 @app.get("/")
 def ruta_principal():

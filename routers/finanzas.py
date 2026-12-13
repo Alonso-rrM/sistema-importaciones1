@@ -814,6 +814,22 @@ def registrar_pago(
     )
     return servicio_pagos.registrar_pago(db, pago, contexto)
 
+@router.post("/pagos/lote", response_model=schemas.PagoLoteResponse)
+def registrar_pago_lote(
+    request: Request,
+    lote: schemas.PagoLoteCreate,
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(RoleChecker(ROLES_FINANZAS))
+):
+    """Registra un pago por lote (varios gastos del mismo importador contra un mismo voucher)."""
+    contexto = ContextoPeticion(
+        usuario=current_user,
+        endpoint=request.url.path,
+        ip=request.client.host if request.client else "IP Desconocida",
+        clave_idempotencia_cliente=request.headers.get("Idempotency-Key") or request.headers.get("idempotency-key"),
+    )
+    return servicio_pagos.registrar_pago_lote(db, lote, contexto)
+
 @router.put("/pagos/{id_pago}", response_model=schemas.RegistroPago)
 def actualizar_pago(
     id_pago: int,

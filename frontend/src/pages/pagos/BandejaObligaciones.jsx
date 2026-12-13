@@ -4,11 +4,12 @@ import { ESTADO_PAGO, MONEDA } from '../../constants';
 
 export const FILTRO_PENDIENTES = `${ESTADO_PAGO.PENDIENTE},${ESTADO_PAGO.PARCIAL}`;
 
-/** Bandeja de obligaciones (gastos) por pagar, con búsqueda, filtro por estado y paginación. */
+/** Bandeja de obligaciones (gastos) por pagar, con búsqueda, filtro por estado, selección en lote y paginación. */
 export default function BandejaObligaciones({
   gastos, cargando, seleccionado, onSeleccionar,
   busqueda, setBusqueda, filtro, setFiltro,
   pagina, setPagina, limite, setLimite, totalPaginas, totalRegistros,
+  loteIds, onToggleLote, onLimpiarLote, permitirLote,
 }) {
   return (
     <section className="lg:col-span-5 flex flex-col bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl min-h-0">
@@ -67,6 +68,23 @@ export default function BandejaObligaciones({
             Liquidados
           </button>
         </div>
+
+        {permitirLote && loteIds?.size > 0 && (
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-purple-500/15 border border-purple-500/30 text-[11px] text-purple-200">
+            <span>
+              {loteIds.size === 1
+                ? '1 gasto marcado · marque otro del mismo importador para pagar en lote'
+                : `${loteIds.size} gastos seleccionados para pago por lote`}
+            </span>
+            <button
+              type="button"
+              onClick={onLimpiarLote}
+              className="underline font-semibold text-purple-300 hover:text-white shrink-0 cursor-pointer"
+            >
+              Limpiar
+            </button>
+          </div>
+        )}
       </div>
 
       {/* LISTA DE OBLIGACIONES */}
@@ -83,6 +101,8 @@ export default function BandejaObligaciones({
         ) : (
           gastos.map((g) => {
             const isSelected = seleccionado?.id_gasto === g.id_gasto;
+            const enLote = Boolean(loteIds?.has(g.id_gasto));
+            const puedeIrEnLote = permitirLote && g.estado_pago !== ESTADO_PAGO.PAGADO;
             const saldoNum = parseFloat(g.saldo_pendiente ?? g.monto_original);
             const originalNum = parseFloat(g.monto_original);
             const simboloMoneda = g.moneda === MONEDA.PEN ? 'S/' : '$';
@@ -91,13 +111,26 @@ export default function BandejaObligaciones({
               <div
                 key={g.id_gasto}
                 onClick={() => onSeleccionar(g)}
-                className={`p-3 rounded-lg cursor-pointer transition-all border ${isSelected
-                    ? 'row-selected'
-                    : 'bg-white dark:bg-slate-900/60 hover:bg-slate-50 dark:hover:bg-slate-800/70 border-slate-200 dark:border-slate-800/80'
+                className={`p-3 rounded-lg cursor-pointer transition-all border ${enLote
+                    ? 'bg-purple-950/40 border-purple-500/60 shadow-sm'
+                    : isSelected
+                      ? 'row-selected'
+                      : 'bg-white dark:bg-slate-900/60 hover:bg-slate-50 dark:hover:bg-slate-800/70 border-slate-200 dark:border-slate-800/80'
                   }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
+                    {puedeIrEnLote && (
+                      <input
+                        type="checkbox"
+                        checked={enLote}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => onToggleLote(g)}
+                        aria-label={`Seleccionar gasto #${g.id_gasto} para pago por lote`}
+                        title="Marcar para pago por lote (mismo importador)"
+                        className="w-3.5 h-3.5 rounded border-slate-600 bg-slate-950 text-purple-600 focus:ring-purple-500 cursor-pointer"
+                      />
+                    )}
                     <span className="font-mono font-bold text-xs text-purple-400">#{g.id_gasto}</span>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${g.estado_pago === ESTADO_PAGO.PENDIENTE
                         ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'

@@ -53,28 +53,28 @@ export default function CockpitEjecutivo({ pipeline, semaforoUSD, semaforoPEN, e
 
               <div>
                 <div className="flex justify-between text-[11px] mb-1">
-                  <span className="text-purple-300 font-medium">3. En Almacén Temporal</span>
-                  <span className="font-mono font-bold text-white">{pipeline.en_almacen}</span>
+                  <span className="text-purple-300 font-medium">3. En Almacén Temporal / Retiro</span>
+                  <span className="font-mono font-bold text-white">{pipeline.en_almacen_temporal_y_retiro ?? 0}</span>
                 </div>
                 <div className="w-full bg-slate-950 rounded-full h-2 overflow-hidden border border-slate-800">
-                  <div className="bg-purple-500 h-full rounded-full transition-all" style={{ width: `${pipeline.total_contenedores ? (pipeline.en_almacen / pipeline.total_contenedores) * 100 : 0}%` }}></div>
+                  <div className="bg-purple-500 h-full rounded-full transition-all" style={{ width: `${pipeline.total_contenedores ? ((pipeline.en_almacen_temporal_y_retiro ?? 0) / pipeline.total_contenedores) * 100 : 0}%` }}></div>
                 </div>
               </div>
 
               <div>
                 <div className="flex justify-between text-[11px] mb-1">
-                  <span className="text-emerald-300 font-medium">4. Con Levante Autorizado</span>
-                  <span className="font-mono font-bold text-white">{pipeline.con_levante}</span>
+                  <span className="text-emerald-300 font-medium">4. En Almacén (Recibido)</span>
+                  <span className="font-mono font-bold text-white">{pipeline.en_almacen_final ?? 0}</span>
                 </div>
                 <div className="w-full bg-slate-950 rounded-full h-2 overflow-hidden border border-slate-800">
-                  <div className="bg-emerald-500 h-full rounded-full transition-all" style={{ width: `${pipeline.total_contenedores ? (pipeline.con_levante / pipeline.total_contenedores) * 100 : 0}%` }}></div>
+                  <div className="bg-emerald-500 h-full rounded-full transition-all" style={{ width: `${pipeline.total_contenedores ? ((pipeline.en_almacen_final ?? 0) / pipeline.total_contenedores) * 100 : 0}%` }}></div>
                 </div>
               </div>
             </div>
           </div>
 
           <div className="pt-3 border-t border-slate-800 text-[10px] text-slate-400 flex items-center justify-between">
-            <span>Monitoreo de flujo físico</span>
+            <span>Con Levante Autorizado: <strong className="text-emerald-400 font-mono">{pipeline.con_levante}</strong> / {pipeline.total_contenedores}</span>
             <span className="text-teal-400 font-bold">{pipeline.total_contenedores > 0 ? ((pipeline.con_levante / pipeline.total_contenedores) * 100).toFixed(0) : 0}% liberados</span>
           </div>
         </div>

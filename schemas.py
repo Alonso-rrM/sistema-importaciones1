@@ -448,6 +448,25 @@ class RegistroPagoCreate(BaseModel):
     # Solo se usa cuando pago_moneda_cruzada=True (débito real del banco). Si no, lo calcula el servidor.
     monto_moneda_origen: Optional[Decimal] = Field(default=None, gt=0, max_digits=15, decimal_places=2)
 
+class ItemPagoLote(BaseModel):
+    """Un gasto individual dentro de un pago por lote contra un mismo voucher."""
+    model_config = ConfigDict(extra="ignore")
+
+    id_gasto: int
+    moneda: Moneda
+    importe: MontoPositivo
+    tipo_cambio: Decimal = Field(default=Decimal("1.0000"), gt=0, max_digits=15, decimal_places=4)
+    pago_moneda_cruzada: bool = False
+    monto_moneda_origen: Optional[Decimal] = Field(default=None, gt=0, max_digits=15, decimal_places=2)
+
+class PagoLoteCreate(BaseModel):
+    """Liquidación atómica de múltiples gastos del mismo importador usando un solo voucher."""
+    model_config = ConfigDict(extra="ignore")
+
+    voucher_id: int
+    fecha_pago: Optional[date] = None
+    items: List[ItemPagoLote] = Field(min_length=1, max_length=50)
+
 class RegistroPago(BaseModel):
     """Respuesta de un pago (lectura)."""
     id_dam: int | None = None
@@ -481,6 +500,13 @@ class RegistroPago(BaseModel):
     gasto_observaciones: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+class PagoLoteResponse(BaseModel):
+    """Resultado de un pago por lote: todos los pagos creados y el nuevo saldo del voucher."""
+    pagos: List[RegistroPago]
+    total_debitado_voucher: Decimal
+    saldo_voucher_restante: Decimal
+    moneda_voucher: str
 
 class RegistroPagoUpdate(BaseModel):
     """
@@ -695,3 +721,17 @@ class VoucherEliminadoResponse(AuditoriaBaseResponse):
     fecha_transferencia: Optional[date] = None
     estado_registro: Optional[str] = None
     version: Optional[int] = None
+
+
+# --- 11. ADJUNTOS (PDF / IMÁGENES DE FACTURAS Y VOUCHERS) ---
+class AdjuntoResponse(BaseModel):
+    id_adjunto: int
+    entidad_tipo: str
+    entidad_id: int
+    nombre_original: str
+    tipo_mime: str
+    tamano_bytes: int
+    subido_por: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
