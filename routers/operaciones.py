@@ -226,7 +226,7 @@ def actualizar_maestro(id_maestro: int, maestro_editado: schemas.MaestroImportac
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="❌ CONFLICTO DE CONCURRENCIA: Otro usuario modificó este registro mientras lo editabas. Por favor, recarga la página."
-        )
+        ) from None
 
 @router.post("/maestros/{id_maestro}/desbloquear/", response_model=schemas.MaestroImportacion)
 async def desbloquear_maestro_con_levante(
@@ -265,7 +265,7 @@ async def desbloquear_maestro_con_levante(
         raise
     except Exception as e:
         db.rollback()
-        raise error_interno("Error al desbloquear levante", e, 400)
+        raise error_interno("Error al desbloquear levante", e, 400) from e
 
 
 # --- CRUD CONTENEDORES (MAESTRO) ---

@@ -96,7 +96,7 @@ def inicializar_sistema(payload: SetupInicialRequest, db: Session = Depends(get_
 
     except Exception as e:
         db.rollback()
-        raise error_interno("Error durante la inicializacion", e, 500)
+        raise error_interno("Error durante la inicializacion", e, 500) from e
 
 
 def _registrar_login_fallido(

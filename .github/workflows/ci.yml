@@ -62,8 +62,8 @@ jobs:
           alembic downgrade -1
           alembic upgrade head
           alembic check
-      - name: Pruebas (pytest, incluye la batería de seguridad contra PostgreSQL)
-        run: pytest
+      - name: Pruebas (pytest + cobertura, incluye la batería de seguridad contra PostgreSQL)
+        run: pytest --cov=domain --cov=services --cov=routers --cov=security --cov-report=term-missing:skip-covered
 
   frontend:
     name: Frontend (linter y compilación)

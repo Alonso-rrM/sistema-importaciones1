@@ -217,7 +217,7 @@ def crear_tipo_documento(tipo_doc: schemas.CatalogoDocumentoPagoCreate, db: Sess
         return nuevo_tipo
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=400, detail="El nombre del documento ya existe.")
+        raise HTTPException(status_code=400, detail="El nombre del documento ya existe.") from None
 
 @router.put("/tipos-documento/{id}", response_model=schemas.CatalogoDocumentoPago)
 def actualizar_tipo_documento(id: int, tipo_doc: schemas.CatalogoDocumentoPagoUpdate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_CONFIG))):
@@ -235,7 +235,7 @@ def actualizar_tipo_documento(id: int, tipo_doc: schemas.CatalogoDocumentoPagoUp
         return doc_bd
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=400, detail="El nombre del documento ya existe.")
+        raise HTTPException(status_code=400, detail="El nombre del documento ya existe.") from None
 
 @router.delete("/tipos-documento/{id}")
 def eliminar_tipo_documento_logico(id: int, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_CONFIG))):
@@ -269,7 +269,7 @@ def eliminar_tipo_documento_fisico(id: int, db: Session = Depends(get_db), curre
         return {"mensaje": "Documento eliminado físicamente de la base de datos"}
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=400, detail="No se puede eliminar el documento físicamente porque tiene gastos asociados.")
+        raise HTTPException(status_code=400, detail="No se puede eliminar el documento físicamente porque tiene gastos asociados.") from None
 
 
 # ==========================================
@@ -280,12 +280,12 @@ def _limpiar_valor(v):
     """Limpia valores de pandas: NaN → None, float entero → int → str para RUC."""
     if v is None:
         return None
+    import pandas as pd
     try:
-        import pandas as pd
         if pd.isna(v):
             return None
-    except Exception:
-        pass
+    except (TypeError, ValueError):
+        return v
     return v
 
 
@@ -320,11 +320,11 @@ def _leer_excel_seguro(archivo: UploadFile):
             if sum(i.file_size for i in zip_xlsx.infolist()) > LIMITE_BYTES_DESCOMPRIMIDO:
                 raise HTTPException(status_code=400, detail="El Excel es demasiado grande al abrirlo.")
     except zipfile.BadZipFile:
-        raise HTTPException(status_code=400, detail="El archivo no es un Excel (.xlsx) válido.")
+        raise HTTPException(status_code=400, detail="El archivo no es un Excel (.xlsx) válido.") from None
     try:
         df = pd.read_excel(io.BytesIO(contenido))
     except Exception:
-        raise HTTPException(status_code=400, detail="No se pudo leer el Excel. Revise que no esté dañado ni protegido con contraseña.")
+        raise HTTPException(status_code=400, detail="No se pudo leer el Excel. Revise que no esté dañado ni protegido con contraseña.") from None
     if len(df) > LIMITE_FILAS_EXCEL:
         raise HTTPException(status_code=400, detail=f"El Excel tiene {len(df)} filas; el máximo es {LIMITE_FILAS_EXCEL}.")
     return df

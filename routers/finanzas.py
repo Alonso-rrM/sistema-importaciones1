@@ -188,10 +188,10 @@ def crear_gasto(
         raise
     except IntegrityError as e:
         db.rollback()
-        raise _rechazo_por_duplicado(e) or error_interno("Error al crear gasto", e, 400)
+        raise (_rechazo_por_duplicado(e) or error_interno("Error al crear gasto", e, 400)) from e
     except Exception as e:
         db.rollback()
-        raise error_interno("Error al crear gasto", e, 400)
+        raise error_interno("Error al crear gasto", e, 400) from e
 
 @router.put("/gastos/{id_gasto}", response_model=schemas.RegistroGasto)
 def actualizar_gasto(id_gasto: int, gasto_editado: schemas.RegistroGastoUpdate, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_OPERACIONES_Y_FINANZAS))):  # 1: Admin, 2: Logística, 3: Tesorería (solo observaciones)
@@ -765,7 +765,7 @@ def actualizar_voucher(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Conflicto de concurrencia: Otro usuario modificó este voucher mientras intentabas actualizarlo."
-        )
+        ) from None
 
 @router.delete("/vouchers/{id_voucher}")
 def eliminar_voucher(id_voucher: int, req: schemas.EliminacionRequest, db: Session = Depends(get_db), current_user: models.Usuario = Depends(RoleChecker(ROLES_FINANZAS))): # 1: Admin, 3: Tesorería

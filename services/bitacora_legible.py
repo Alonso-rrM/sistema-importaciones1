@@ -787,7 +787,7 @@ class TraductorBitacora:
         self._cargar_catalogos()
         self._poblar_desde_snapshots()
         self._cargar_en_cascada()
-        return [self._traducir_fila(f, d) for f, d in zip(self.filas, self.detalles)]
+        return [self._traducir_fila(f, d) for f, d in zip(self.filas, self.detalles, strict=True)]
 
 
 def enriquecer_bitacora(db: Session, filas: list) -> list[dict]:

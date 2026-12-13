@@ -2,6 +2,7 @@
 -r requirements.txt
 httpx==0.28.1              # TestClient de FastAPI (tests/verif_seguridad.py)
 pytest==9.2.0              # ejecutor de pruebas:  pytest
+pytest-cov==6.1.1          # reporte de cobertura: pytest --cov
 ruff==0.17.5               # linter de Python:     ruff check .
 
 # Herramientas locales que estaban mezcladas en requirements.txt y no las usa la API:
