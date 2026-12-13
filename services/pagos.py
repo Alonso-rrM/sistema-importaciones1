@@ -372,6 +372,169 @@ def registrar_pago(db: Session, pago: schemas.RegistroPagoCreate, ctx: ContextoP
         raise error_interno_de_negocio("Error en transacción", e, 400) from e
 
 
+def registrar_pago_lote(db: Session, lote: schemas.PagoLoteCreate, ctx: ContextoPeticion):
+    """
+    Registra múltiples pagos de gastos del MISMO importador contra un solo voucher en una única
+    transacción atómica (todo o nada). Bloquea los gastos en orden ascendente de ID y luego el voucher
+    para evitar interbloqueos incluso bajo concurrencia.
+    """
+    clave = _clave_idempotencia(ctx)
+    if clave:
+        previa = _respuesta_guardada(db, clave)
+        if previa:
+            return previa
+
+    if not lote.items:
+        raise ErrorDeNegocio(400, "Debe seleccionar al menos un gasto para el pago por lote.")
+
+    ids_gastos = [item.id_gasto for item in lote.items]
+    if len(ids_gastos) != len(set(ids_gastos)):
+        raise ErrorDeNegocio(400, "El lote contiene gastos repetidos.")
+
+    fecha_pago = lote.fecha_pago or date.today()
+    if fecha_pago > date.today():
+        raise ErrorDeNegocio(400, "La fecha de pago no puede ser futura.")
+
+    # 1. Bloqueo canónico: primero TODOS los gastos ordenados por id_gasto ascendente, luego el voucher.
+    gastos_por_id: dict[int, models.RegistroGasto] = {}
+    id_importador_lote: int | None = None
+    for gid in sorted(ids_gastos):
+        gasto = _bloquear_gasto(db, gid)
+        imp = _importador_del_gasto(gasto)
+        if id_importador_lote is None:
+            id_importador_lote = imp
+        elif imp != id_importador_lote:
+            raise ErrorDeNegocio(400, "Todos los gastos de un pago por lote deben pertenecer al mismo importador.")
+        gastos_por_id[gid] = gasto
+
+    voucher = _bloquear_voucher(db, lote.voucher_id, id_importador_lote)
+
+    # 2. Verificar conceptos en una sola consulta
+    conceptos_requeridos = {g.id_concepto for g in gastos_por_id.values()}
+    conceptos_existentes = {
+        c.id_concepto
+        for c in db.query(models.CatConceptoPago.id_concepto)
+        .filter(models.CatConceptoPago.id_concepto.in_(conceptos_requeridos))
+        .all()
+    }
+    if conceptos_requeridos - conceptos_existentes:
+        raise ErrorDeNegocio(404, "Uno o más conceptos de pago del lote no existen en el catálogo.")
+
+    # 3. Validar cada ítem en memoria antes de escribir nada (todo o nada)
+    preparados = []
+    total_debito = Decimal("0.00")
+    for item in lote.items:
+        gasto = gastos_por_id[item.id_gasto]
+        tc = _tipo_cambio_aplicado(db, item, gasto, voucher, fecha_pago)
+        debito, gasto_financiero_tc = _debito_del_voucher(item, voucher, tc)
+        saldo = saldo_pendiente_gasto(db, gasto)
+        amortizado = calcular_amortizacion_cruzada(Decimal(str(item.importe)), tc, gasto.moneda, item.moneda)
+        if amortizado > saldo + TOLERANCIA_CENTAVOS:
+            raise ErrorDeNegocio(
+                400,
+                f"Sobrepago detectado en el gasto #{gasto.id_gasto}. "
+                f"Saldo restante: {gasto.moneda} {_redondear(saldo)}",
+            )
+        total_debito += debito
+        preparados.append((item, gasto, tc, debito, gasto_financiero_tc, saldo, amortizado))
+
+    # Descuento acumulado del voucher: si no alcanza para todo el lote, se rechaza completo
+    _descontar_del_voucher(voucher, _redondear(total_debito))
+
+    # 4. Guardado atómico
+    try:
+        pagos_creados: list[models.RegistroPago] = []
+        dams_afectadas: set[int] = set()
+
+        for item, gasto, tc, debito, gasto_financiero_tc, saldo, amortizado in preparados:
+            nuevo_pago = models.RegistroPago(
+                id_gasto=gasto.id_gasto,
+                id_dam=gasto.id_dam,
+                id_concepto=gasto.id_concepto,
+                id_importador=id_importador_lote,
+                voucher_id=voucher.id_voucher,
+                moneda=item.moneda,
+                importe=Decimal(str(item.importe)),
+                tipo_cambio=tc,
+                tipo_cambio_aplicado=tc,
+                estado_pago=EstadoPago.PAGADO,
+                fecha_pago=fecha_pago,
+                es_ajuste_sistema=False,
+                pago_moneda_cruzada=item.pago_moneda_cruzada,
+                gasto_financiero_tc=gasto_financiero_tc,
+                monto_moneda_origen=debito,
+            )
+            db.add(nuevo_pago)
+            pagos_creados.append(nuevo_pago)
+
+            saldo_nuevo = _redondear(saldo - amortizado)
+            if saldo_nuevo <= Decimal("0.00"):
+                gasto.estado_pago = EstadoPago.PAGADO
+            elif saldo_nuevo <= TOLERANCIA_CENTAVOS:
+                db.add(_ajuste_por_centavos(gasto, id_importador_lote, saldo_nuevo))
+                gasto.estado_pago = EstadoPago.PAGADO
+            else:
+                gasto.estado_pago = EstadoPago.PARCIAL
+
+            if gasto.id_dam:
+                dams_afectadas.add(gasto.id_dam)
+
+        db.flush()
+
+        for item, _gasto, _tc, _debito, _gf, _saldo, _amort in preparados:
+            detalle = item.model_dump(mode="json")
+            detalle["voucher_id"] = voucher.id_voucher
+            detalle["fecha_pago"] = str(fecha_pago)
+            detalle["lote"] = True
+            registrar_auditoria_sync(
+                db=db,
+                id_usuario=ctx.usuario.id_usuario,
+                endpoint=ctx.endpoint,
+                accion=AccionAuditoria.CREACION_PAGO,
+                detalles=json.dumps(detalle),
+                ip_address=ctx.ip,
+            )
+
+        respuesta = schemas.PagoLoteResponse(
+            pagos=[schemas.RegistroPago.model_validate(p) for p in pagos_creados],
+            total_debitado_voucher=_redondear(total_debito),
+            saldo_voucher_restante=_redondear(voucher.saldo_disponible),
+            moneda_voucher=voucher.moneda,
+        )
+
+        if clave:
+            try:
+                db.add(models.RegistroIdempotencia(
+                    clave_idempotencia=clave,
+                    endpoint=ctx.endpoint,
+                    respuesta_json=json.dumps(jsonable_encoder(respuesta)),
+                ))
+                limite_idemp = datetime.utcnow() - timedelta(days=DIAS_RETENCION_IDEMPOTENCIA)
+                db.query(models.RegistroIdempotencia).filter(
+                    models.RegistroIdempotencia.created_at < limite_idemp
+                ).delete()
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                previa = _respuesta_guardada(db, clave)
+                if previa:
+                    return previa
+                raise ErrorDeNegocio(409, "Conflicto de idempotencia procesando la transacción paralela.") from None
+        else:
+            db.commit()
+
+        for id_dam in sorted(dams_afectadas):
+            evaluar_gatillos_gastos_dam(db, id_dam)
+
+        return respuesta
+
+    except ErrorDeNegocio:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise error_interno_de_negocio("Error en transacción de lote", e, 400) from e
+
+
 # ==========================================
 # ANULAR UN PAGO
 # ==========================================
