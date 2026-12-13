@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Arranca el sistema de importaciones en MODO PRODUCCIÓN (frontend compilado + uvicorn + Caddy).
   No usa Vite dev (`npm run dev`).
