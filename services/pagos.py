@@ -13,7 +13,7 @@ Las reglas incumplidas se informan con ErrorDeNegocio (main.py la convierte en l
 import json
 import os
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
@@ -45,6 +45,8 @@ TC_MINIMO = Decimal(os.getenv("TC_MINIMO", "2.50"))
 TC_MAXIMO = Decimal(os.getenv("TC_MAXIMO", "5.50"))
 # Tiempo máximo que un pago espera en cola a que otro pago libere el mismo gasto/voucher
 LOCK_TIMEOUT_PAGOS = os.getenv("LOCK_TIMEOUT_PAGOS", "5s")
+# Días que se conservan las claves de idempotencia antes de purgarlas automáticamente
+DIAS_RETENCION_IDEMPOTENCIA = 7
 
 
 def _redondear(valor: Decimal) -> Decimal:
@@ -341,6 +343,11 @@ def registrar_pago(db: Session, pago: schemas.RegistroPagoCreate, ctx: ContextoP
                     clave_idempotencia=clave, endpoint=ctx.endpoint,
                     respuesta_json=json.dumps(jsonable_encoder(schemas.RegistroPago.model_validate(nuevo_pago))),
                 ))
+                # Limpieza automática: purga claves antiguas (> 7 días) para que la tabla no crezca sin límite
+                limite_idemp = datetime.utcnow() - timedelta(days=DIAS_RETENCION_IDEMPOTENCIA)
+                db.query(models.RegistroIdempotencia).filter(
+                    models.RegistroIdempotencia.created_at < limite_idemp
+                ).delete()
                 db.commit()
             except IntegrityError:
                 db.rollback()
