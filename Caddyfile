@@ -1,0 +1,40 @@
+# =====================================================================
+# CADDYFILE DE PRODUCCIÓN (Oficina / LAN)
+# =====================================================================
+# Sirve el frontend compilado (frontend/dist) y reenvía /api/* a FastAPI
+# (127.0.0.1:8000) en el mismo origen, con compresión y cabeceras CSP.
+#
+# Uso en HTTP LAN (por defecto, puerto 8080 sin requerir permisos de puerto 80):
+#   caddy run --config Caddyfile
+#
+# Para HTTPS interno automático (requiere confiar el certificado local de Caddy
+# en los equipos y poner COOKIE_SECURE=true en .env):
+#   $env:SITE_ADDRESS = "https://erp.oficina.local"
+#   caddy run --config Caddyfile
+# =====================================================================
+
+{$SITE_ADDRESS::8080} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	# API FastAPI (mismo prefijo /api que usa el frontend compilado)
+	handle_path /api/* {
+		reverse_proxy 127.0.0.1:8000 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# Frontend React compilado (SPA)
+	handle {
+		root * frontend/dist
+		try_files {path} /index.html
+		file_server
+	}
+}
