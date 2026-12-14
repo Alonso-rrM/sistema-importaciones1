@@ -47,15 +47,16 @@ def _crear_entorno():
 
     with SessionLocal() as db:
         imp = models.CatImportador(nombre="IMP FILTROS S.A.C.", ruc="20100047218")
+        imp2 = models.CatImportador(nombre="IMP DOS S.A.C.", ruc="20100047226")
         prov = models.CatProveedor(nombre="NAVIERA UNO S.A.C.", ruc="20100070970", categoria=CategoriaProveedor.NACIONAL)
         conc = models.CatConceptoPago(nombre="FLETE MARÍTIMO", tipo_gasto=TipoGasto.FIJO_DESPACHO)
         doc = models.CatalogoDocumentoPago(nombre_documento="FACTURA", multiplicador_financiero=1)
-        db.add_all([imp, prov, conc, doc])
+        db.add_all([imp, imp2, prov, conc, doc])
         db.flush()
 
         # Facturas cuyos textos son prefijo una de otra (FA-10 vs FA-100) para probar que el filtro por ID no colisiona.
-        m1 = models.MaestroImportacion(numero_factura="FA-10", id_importador=imp.id_importador)
-        m2 = models.MaestroImportacion(numero_factura="FA-100", id_importador=imp.id_importador)
+        m1 = models.MaestroImportacion(numero_factura="FA-10", n_cont_fisico="MSCU7770001", id_importador=imp.id_importador)
+        m2 = models.MaestroImportacion(numero_factura="FA-100", n_cont_fisico="CMAU8880002", id_importador=imp2.id_importador)
         db.add_all([m1, m2])
         db.flush()
 
@@ -84,6 +85,7 @@ def _crear_entorno():
         db.commit()
 
         ids = {
+            "imp1": imp.id_importador, "imp2": imp2.id_importador,
             "m1": m1.id_maestro, "m2": m2.id_maestro,
             "d1": d1.id_dam, "d2": d2.id_dam, "d3": d3.id_dam,
             "g1": g1.id_gasto, "g2": g2.id_gasto, "g3": g3.id_gasto,
@@ -126,5 +128,15 @@ def test_filtros_exactos_por_id_gasto_dam_y_maestro():
         assert r_maestro.status_code == 200, r_maestro.text
         assert {g["id_gasto"] for g in r_maestro.json()["data"]} == {ids["g1"], ids["g2"]}
         assert r_maestro.json()["total_registros"] == 2
+
+        # 4. Filtro exacto por id_importador (clave para armar pagos por lote multi-contenedor)
+        r_imp = cliente.get("/gastos/", params={"id_importador": ids["imp2"]})
+        assert r_imp.status_code == 200, r_imp.text
+        assert [g["id_gasto"] for g in r_imp.json()["data"]] == [ids["g3"]]
+
+        # 5. Búsqueda libre por número de contenedor físico (n_cont_fisico)
+        r_cont = cliente.get("/gastos/", params={"search": "CMAU8880002"})
+        assert r_cont.status_code == 200, r_cont.text
+        assert [g["id_gasto"] for g in r_cont.json()["data"]] == [ids["g3"]]
     finally:
         main.app.dependency_overrides.clear()

@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { ROL } from '../constants';
+import { ESTADO_PAGO, MONEDA, ROL } from '../constants';
 import { fechaLocalISO, parsearFechaUtc } from '../utils/fechas';
 import { tcEsValido } from '../utils/moneda';
 import InputNumero from '../components/InputNumero';
@@ -11,6 +11,8 @@ import SelectBuscable from '../components/SelectBuscable';
 import RutaProtegida from '../components/RutaProtegida';
 import { AuthProvider } from '../context/AuthContext';
 import ProveedorInteraccion from '../components/ProveedorInteraccion';
+import BandejaObligaciones from '../pages/pagos/BandejaObligaciones';
+import PanelPagoLote from '../pages/pagos/PanelPagoLote';
 import useConsulta from '../hooks/useConsulta';
 import { useBancos } from '../hooks/useCatalogosCompartidos';
 import { crearQueryClient } from '../services/queryClient';
@@ -246,3 +248,93 @@ describe('Caché compartido de catálogos (TanStack Query)', () => {
     }
   });
 });
+
+describe('Canasta de Pago por Lote Multi-Contenedor', () => {
+  const gastoContA = {
+    id_gasto: 101, id_maestro: 1, maestro_factura: 'FAC-101', dam_numero: '118-2026-10-000001',
+    id_importador: 10, importador_nombre: 'IMP ALFA S.A.C.', proveedor_nombre: 'NEPTUNIA',
+    concepto_nombre: 'ALMACENAJE', numero_documento: 'F001-000001',
+    moneda: MONEDA.USD, monto_original: '500.00', saldo_pendiente: '500.00', estado_pago: ESTADO_PAGO.PENDIENTE,
+  };
+  const gastoContB = {
+    id_gasto: 202, id_maestro: 2, maestro_factura: 'FAC-202', dam_numero: '118-2026-10-000002',
+    id_importador: 10, importador_nombre: 'IMP ALFA S.A.C.', proveedor_nombre: 'AGENCIA ADUANAS',
+    concepto_nombre: 'COMISIÓN AGENCIA', numero_documento: 'F002-000002',
+    moneda: MONEDA.PEN, monto_original: '400.00', saldo_pendiente: '400.00', estado_pago: ESTADO_PAGO.PENDIENTE,
+  };
+  const gastoOtroImportador = {
+    id_gasto: 303, id_maestro: 3, maestro_factura: 'FAC-303', dam_numero: '118-2026-10-000003',
+    id_importador: 99, importador_nombre: 'OTRO IMP S.A.C.', proveedor_nombre: 'NEPTUNIA',
+    concepto_nombre: 'FLETE', numero_documento: 'F003-000003',
+    moneda: MONEDA.USD, monto_original: '100.00', saldo_pendiente: '100.00', estado_pago: ESTADO_PAGO.PENDIENTE,
+  };
+
+  it('mantiene visibles en la canasta los contenedores ya elegidos al cambiar el filtro y bloquea otros importadores', () => {
+    const onQuitarDeLote = vi.fn();
+    render(
+      <BandejaObligaciones
+        gastos={[gastoContB, gastoOtroImportador]}
+        cargando={false}
+        seleccionado={null}
+        onSeleccionar={vi.fn()}
+        busqueda="FAC-202"
+        setBusqueda={vi.fn()}
+        filtro=""
+        setFiltro={vi.fn()}
+        pagina={1}
+        setPagina={vi.fn()}
+        limite={20}
+        setLimite={vi.fn()}
+        totalPaginas={1}
+        totalRegistros={2}
+        loteIds={new Set([101, 202])}
+        loteGastos={[gastoContA, gastoContB]}
+        onToggleLote={vi.fn()}
+        onQuitarDeLote={onQuitarDeLote}
+        onLimpiarLote={vi.fn()}
+        permitirLote
+      />,
+    );
+
+    // Aunque la bandeja ahora solo muestra FAC-202, FAC-101 sigue visible en la Canasta
+    expect(screen.getByText(/Canasta: 2 gastos · 2 contenedores/i)).toBeInTheDocument();
+    expect(screen.getByText('FAC-101')).toBeInTheDocument();
+
+    // Quitar FAC-101 directo desde el chip de la canasta
+    fireEvent.click(screen.getByRole('button', { name: /Quitar gasto #101 de la canasta/i }));
+    expect(onQuitarDeLote).toHaveBeenCalledWith(101);
+
+    // El gasto de otro importador queda bloqueado para el lote actual
+    const checkOtro = screen.getByLabelText('Seleccionar gasto #303 para pago por lote');
+    expect(checkOtro).toBeDisabled();
+  });
+
+  it('PanelPagoLote muestra el conteo de contenedores, proveedores y subtotales USD/PEN', async () => {
+    const spyGet = vi.spyOn(api, 'get').mockResolvedValue({ data: { data: [] } });
+    try {
+      render(
+        <ProveedorInteraccion>
+          <PanelPagoLote
+            gastos={[gastoContA, gastoContB]}
+            bancos={[{ id_banco: 1, nombre: 'BCP' }]}
+            tcSugerido="3.750"
+            esUsuarioOperaciones={false}
+            onPagoRegistrado={vi.fn()}
+            onQuitarGasto={vi.fn()}
+            onLimpiarLote={vi.fn()}
+          />
+        </ProveedorInteraccion>,
+      );
+
+      expect(screen.getByText('2 contenedores')).toBeInTheDocument();
+      expect(screen.getByText('USD $500.00')).toBeInTheDocument();
+      expect(screen.getByText('PEN S/ 400.00')).toBeInTheDocument();
+      expect(screen.getByText('FAC-101')).toBeInTheDocument();
+      expect(screen.getByText('FAC-202')).toBeInTheDocument();
+      await waitFor(() => expect(spyGet).toHaveBeenCalled());
+    } finally {
+      spyGet.mockRestore();
+    }
+  });
+});
+

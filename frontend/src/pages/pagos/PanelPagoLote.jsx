@@ -72,6 +72,15 @@ export default function PanelPagoLote({
 
   const haySobrepago = filas.some((f) => f.excedeSaldo);
   const excedeLimiteItems = filas.length > MAX_ITEMS_LOTE;
+  const contenedoresUnicos = new Set(
+    gastos.map((g) => g.id_maestro ?? g.maestro_factura ?? g.id_gasto),
+  ).size;
+  const totalOriginalUsd = sumarMontosExactos(
+    filas.filter((f) => f.gasto.moneda === MONEDA.USD).map((f) => f.importeTexto),
+  );
+  const totalOriginalPen = sumarMontosExactos(
+    filas.filter((f) => f.gasto.moneda === MONEDA.PEN).map((f) => f.importeTexto),
+  );
   const totalDebitoVoucher = sumarMontosExactos(filas.map((f) => f.debitoVoucher));
   const saldoVoucherTexto = voucherSeleccionado ? parseFloat(voucherSeleccionado.saldo_disponible).toFixed(2) : null;
   const saldoRestanteVoucher = saldoVoucherTexto !== null
@@ -186,27 +195,37 @@ export default function PanelPagoLote({
       <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-5 space-y-4">
 
         {/* CABECERA DEL LOTE */}
-        <div className="bg-purple-950/30 border border-purple-500/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-purple-500/20 border border-purple-500/40 flex items-center justify-center">
-              <Layers size={18} className="text-purple-300" />
+        <div className="bg-purple-950/30 border border-purple-500/30 rounded-xl p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-purple-500/20 border border-purple-500/40 flex items-center justify-center shrink-0">
+                <Layers size={18} className="text-purple-300" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-bold text-white tracking-tight">
+                    Canasta de Pago por Lote · {filas.length} {filas.length === 1 ? 'obligación' : 'obligaciones'}
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-500/15 text-teal-300 border border-teal-500/35">
+                    {contenedoresUnicos} {contenedoresUnicos === 1 ? 'contenedor' : 'contenedores'}
+                  </span>
+                </div>
+                <p className="text-xs text-purple-200/80">
+                  Importador: <span className="font-semibold text-white">{nombreImportador}</span>
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-bold text-white tracking-tight">
-                Pago por Lote · {filas.length} obligaciones seleccionadas
-              </h2>
-              <p className="text-xs text-purple-200/80">
-                Importador: <span className="font-semibold text-white">{nombreImportador}</span>
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={onLimpiarLote}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 cursor-pointer"
+            >
+              Cancelar lote
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onLimpiarLote}
-            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 cursor-pointer"
-          >
-            Cancelar lote
-          </button>
+          <p className="text-[11px] text-purple-200/80 border-t border-purple-500/20 pt-2">
+            Puedes seguir buscando otros contenedores o proveedores a la izquierda y marcarlos con ☑: se irán acumulando aquí para pagarlos juntos con un solo voucher.
+          </p>
         </div>
 
         {mensajeError && (
@@ -272,19 +291,31 @@ export default function PanelPagoLote({
 
           {/* TABLA DE GASTOS DEL LOTE */}
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between gap-2">
+            <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-900/60 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
                 Detalle de obligaciones a liquidar
               </span>
-              <span className="text-[11px] text-slate-400">
-                Máx. {MAX_ITEMS_LOTE} gastos · edite el importe para pago parcial
-              </span>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                {parseFloat(totalOriginalUsd) > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-slate-800 text-teal-300 border border-slate-700">
+                    USD ${totalOriginalUsd}
+                  </span>
+                )}
+                {parseFloat(totalOriginalPen) > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700">
+                    PEN S/ {totalOriginalPen}
+                  </span>
+                )}
+                <span className="text-slate-400 font-sans">
+                  Máx. {MAX_ITEMS_LOTE} · editable para pago parcial
+                </span>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead className="bg-slate-900/80 text-[10px] uppercase text-slate-400 border-b border-slate-800">
                   <tr>
-                    <th className="px-3 py-2 text-left">Gasto / DAM</th>
+                    <th className="px-3 py-2 text-left">Contenedor · Gasto · Proveedor</th>
                     <th className="px-3 py-2 text-right">Saldo</th>
                     <th className="px-3 py-2 text-right">Importe a Pagar</th>
                     <th className="px-3 py-2 text-right">Débito ({monedaVoucher})</th>
@@ -297,12 +328,19 @@ export default function PanelPagoLote({
                     return (
                       <tr key={g.id_gasto} className="hover:bg-slate-900/40">
                         <td className="px-3 py-2">
-                          <div className="font-semibold text-slate-100 truncate max-w-[220px]">
-                            <span className="font-mono text-purple-400 mr-1.5">#{g.id_gasto}</span>
-                            {g.concepto_nombre || 'Gasto'}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-300 border border-teal-500/30 font-mono text-[10px] font-bold">
+                              {g.maestro_factura || 'S/F'}
+                            </span>
+                            <span className="font-semibold text-slate-100 truncate max-w-[200px]" title={g.concepto_nombre || 'Gasto'}>
+                              <span className="font-mono text-purple-400 mr-1">#{g.id_gasto}</span>
+                              {g.concepto_nombre || 'Gasto'}
+                            </span>
                           </div>
-                          <div className="text-[10px] font-mono text-slate-400 truncate max-w-[220px]">
-                            {g.maestro_factura || '-'} · DAM {g.dam_numero || '-'}
+                          <div className="text-[10px] text-slate-400 truncate max-w-[260px] mt-0.5">
+                            {g.proveedor_nombre || 'Sin proveedor'}
+                            {g.numero_documento ? ` · Doc ${g.numero_documento}` : ''}
+                            {g.dam_numero ? ` · DAM ${g.dam_numero}` : ''}
                           </div>
                         </td>
                         <td className="px-3 py-2 text-right font-mono text-slate-400 whitespace-nowrap">

@@ -10,7 +10,7 @@ import api from '../services/api';
 import { avisoDeCarga, useInteraccion } from '../context/interaccion';
 import useConsulta from '../hooks/useConsulta';
 import useDebounce from '../hooks/useDebounce';
-import { useBancos } from '../hooks/useCatalogosCompartidos';
+import { useBancos, useImportadores, useProveedores } from '../hooks/useCatalogosCompartidos';
 import { obtenerRol } from '../utils/session';
 import { ESTADO_PAGO, ROL } from '../constants';
 import EncabezadoPagos from './pagos/EncabezadoPagos';
@@ -38,17 +38,28 @@ const Pagos = () => {
   const historial = useHistorialPagos(activeTab === PESTANA.HISTORIAL);
 
   const { datos: bancos } = useBancos();
+  const { datos: importadores } = useImportadores();
+  const { datos: proveedores } = useProveedores();
 
   // ----- Bandeja de obligaciones -----
   const [busqueda, setBusqueda] = useState('');
   const busquedaDiferida = useDebounce(busqueda, 400);
   const [filtro, setFiltro] = useState(FILTRO_PENDIENTES);
+  const [importadorFiltro, setImportadorFiltro] = useState('');
+  const [proveedorFiltro, setProveedorFiltro] = useState('');
   const [pagina, setPagina] = useState(1);
   const [limite, setLimite] = useState(20);
   const consultarGastos = useCallback((signal) => api.get('/gastos/', {
-    params: { page: pagina, limit: limite, estado_pago: filtro || undefined, search: busquedaDiferida.trim() || undefined },
+    params: {
+      page: pagina,
+      limit: limite,
+      estado_pago: filtro || undefined,
+      id_importador: importadorFiltro || undefined,
+      id_proveedor: proveedorFiltro || undefined,
+      search: busquedaDiferida.trim() || undefined,
+    },
     signal,
-  }).then((r) => r.data), [pagina, limite, filtro, busquedaDiferida]);
+  }).then((r) => r.data), [pagina, limite, filtro, importadorFiltro, proveedorFiltro, busquedaDiferida]);
   const { datos: paginaGastos, cargando, recargar } = useConsulta(consultarGastos, {
     alFallar: (error) => avisoDeCarga(avisar, 'las obligaciones')(error),
   });
@@ -61,13 +72,13 @@ const Pagos = () => {
   // Datos frescos del seleccionado tras un pago o una anulación (mismo gasto, sin reiniciar el panel)
   const gastoSeleccionado = gastos.find((g) => g.id_gasto === seleccion.gasto?.id_gasto) || seleccion.gasto;
 
-  // ----- Selección múltiple para Pago por Lote (mismo importador) -----
+  // ----- Canasta de Pago por Lote (persiste al cambiar búsqueda/filtros para sumar varios contenedores) -----
   const [seleccionLote, setSeleccionLote] = useState([]);
   const loteActualizado = seleccionLote
     .map((s) => gastos.find((g) => g.id_gasto === s.id_gasto) || s)
     .filter((g) => g.estado_pago !== ESTADO_PAGO.PAGADO);
   const loteIds = new Set(loteActualizado.map((g) => g.id_gasto));
-  const enModoLote = !esUsuarioOperaciones && loteActualizado.length >= 2;
+  const enModoLote = !esUsuarioOperaciones && loteActualizado.length >= 1;
 
   const toggleLote = (gasto) => {
     if (gasto.estado_pago === ESTADO_PAGO.PAGADO) return;
@@ -174,9 +185,12 @@ const Pagos = () => {
           <BandejaObligaciones
             gastos={gastos} cargando={cargando} seleccionado={gastoSeleccionado} onSeleccionar={seleccionar}
             busqueda={busqueda} setBusqueda={setBusqueda} filtro={filtro} setFiltro={setFiltro}
+            importadores={importadores} importadorFiltro={importadorFiltro} setImportadorFiltro={setImportadorFiltro}
+            proveedores={proveedores} proveedorFiltro={proveedorFiltro} setProveedorFiltro={setProveedorFiltro}
             pagina={pagina} setPagina={setPagina} limite={limite} setLimite={setLimite}
             totalPaginas={paginaGastos?.total_paginas || 1} totalRegistros={paginaGastos?.total_registros || 0}
-            loteIds={loteIds} onToggleLote={toggleLote} onLimpiarLote={limpiarLote} permitirLote={!esUsuarioOperaciones}
+            loteIds={loteIds} loteGastos={loteActualizado} onToggleLote={toggleLote}
+            onQuitarDeLote={quitarDeLote} onLimpiarLote={limpiarLote} permitirLote={!esUsuarioOperaciones}
           />
           {enModoLote ? (
             <PanelPagoLote

@@ -269,6 +269,7 @@ def listar_gastos(
     tipo_gasto: Optional[str] = None,
     id_concepto: Optional[int] = None,
     id_proveedor: Optional[int] = None,
+    id_importador: Optional[int] = None,
     antiguedad: Optional[TramoAntiguedad] = None,   # solo deudas pendientes, desde la emisión del documento
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(get_current_user)
@@ -308,6 +309,9 @@ def listar_gastos(
     if id_proveedor:
         filtros.append(models.RegistroGasto.id_proveedor == id_proveedor)
 
+    if id_importador:
+        filtros.append(models.MaestroImportacion.id_importador == id_importador)
+
     if antiguedad:
         filtros.append(_filtro_de_antiguedad(antiguedad, date.today()))
 
@@ -319,6 +323,7 @@ def listar_gastos(
             models.RegistroGasto.estado_pago.ilike(termino) |
             models.DetalleDam.numero_de_dam.ilike(termino) |
             models.MaestroImportacion.numero_factura.ilike(termino) |
+            models.MaestroImportacion.n_cont_fisico.ilike(termino) |
             models.CatImportador.nombre.ilike(termino) |
             models.CatProveedor.nombre.ilike(termino) |
             models.CatConceptoPago.nombre.ilike(termino)
@@ -426,6 +431,7 @@ def exportar_gastos_excel(
     tipo_gasto: Optional[str] = None,
     id_concepto: Optional[int] = None,
     id_proveedor: Optional[int] = None,
+    id_importador: Optional[int] = None,
     antiguedad: Optional[TramoAntiguedad] = None,   # solo deudas pendientes, desde la emisión del documento
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(get_current_user)
@@ -460,6 +466,9 @@ def exportar_gastos_excel(
     if id_proveedor:
         filtros.append(models.RegistroGasto.id_proveedor == id_proveedor)
 
+    if id_importador:
+        filtros.append(models.MaestroImportacion.id_importador == id_importador)
+
     if antiguedad:
         filtros.append(_filtro_de_antiguedad(antiguedad, date.today()))
 
@@ -471,6 +480,7 @@ def exportar_gastos_excel(
             models.RegistroGasto.estado_pago.ilike(termino) |
             models.DetalleDam.numero_de_dam.ilike(termino) |
             models.MaestroImportacion.numero_factura.ilike(termino) |
+            models.MaestroImportacion.n_cont_fisico.ilike(termino) |
             models.CatImportador.nombre.ilike(termino) |
             models.CatProveedor.nombre.ilike(termino) |
             models.CatConceptoPago.nombre.ilike(termino)
