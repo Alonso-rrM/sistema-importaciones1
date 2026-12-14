@@ -261,6 +261,9 @@ def listar_gastos(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     search: Optional[str] = None,
+    id_gasto: Optional[int] = None,
+    id_dam: Optional[int] = None,
+    id_maestro: Optional[int] = None,
     estado_pago: Optional[str] = None,
     moneda: Optional[str] = None,
     tipo_gasto: Optional[str] = None,
@@ -280,6 +283,12 @@ def listar_gastos(
     )
 
     filtros = [models.RegistroGasto.estado_registro == EstadoRegistro.ACTIVO]
+    if id_gasto is not None:
+        filtros.append(models.RegistroGasto.id_gasto == id_gasto)
+    if id_dam is not None:
+        filtros.append(models.RegistroGasto.id_dam == id_dam)
+    if id_maestro is not None:
+        filtros.append(models.DetalleDam.id_maestro == id_maestro)
     if estado_pago:
         if "," in estado_pago:
             estados = [e.strip() for e in estado_pago.split(",")]
