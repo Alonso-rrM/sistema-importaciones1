@@ -7,7 +7,7 @@ import { useCallback, useRef, useState } from 'react';
 import { ExternalLink, FileText, Image as ImageIcon, Paperclip, Trash2, Upload } from 'lucide-react';
 import api from '../services/api';
 import useConsulta from '../hooks/useConsulta';
-import { mensajeDeError, useInteraccion } from '../context/interaccion';
+import { avisoDeCarga, mensajeDeError, useInteraccion } from '../context/interaccion';
 
 const LIMITE_MB = 5;
 const LIMITE_BYTES = LIMITE_MB * 1024 * 1024;
@@ -30,7 +30,7 @@ export default function SeccionAdjuntos({ entidadTipo, entidadId, puedeEditar = 
   );
   const { datos: adjuntos, cargando, recargar } = useConsulta(
     entidadId ? consultar : null,
-    { inicial: [], alFallar: (error) => console.error('Error al cargar adjuntos:', error) },
+    { inicial: [], alFallar: avisoDeCarga(avisar, 'los comprobantes adjuntos') },
   );
 
   const handleSubir = async (e) => {
@@ -60,12 +60,27 @@ export default function SeccionAdjuntos({ entidadTipo, entidadId, puedeEditar = 
   };
 
   const handleAbrir = async (adj) => {
+    // Abrir la pestaña síncronamente dentro del clic evita el bloqueador de pop-ups; se anula opener por seguridad.
+    const pestana = window.open('', '_blank');
+    if (pestana) pestana.opener = null;
     try {
       const res = await api.get(`/adjuntos/${adj.id_adjunto}/archivo`, { responseType: 'blob' });
       const url = URL.createObjectURL(res.data);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      if (pestana) {
+        pestana.location.href = url;
+      } else {
+        const enlace = document.createElement('a');
+        enlace.href = url;
+        enlace.target = '_blank';
+        enlace.rel = 'noopener noreferrer';
+        enlace.download = adj.nombre_original || 'adjunto';
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+      }
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (error) {
+      if (pestana && !pestana.closed) pestana.close();
       avisar(`No se pudo abrir el archivo: ${mensajeDeError(error)}`, 'error');
     }
   };

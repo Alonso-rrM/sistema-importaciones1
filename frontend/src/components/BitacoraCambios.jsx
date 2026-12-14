@@ -1,6 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../services/api';
 import { Eye, Search, RotateCcw } from 'lucide-react';
+import ModalBase from './ModalBase';
+import { avisoDeCarga, useInteraccion } from '../context/interaccion';
+import { formatearFechaHoraLocal } from '../utils/fechas';
+
+const FILTROS_VACIOS = { tabla: '', buscar: '', accion: '', fecha_desde: '', fecha_hasta: '' };
 
 const TABLAS = [
   { value: '', label: 'Todas las tablas' },
@@ -39,55 +44,66 @@ const parsear = (texto) => {
   try { return JSON.parse(texto); } catch { return null; }
 };
 
-const fmtFecha = (val) => {
-  if (!val) return '';
-  const utc = val.endsWith('Z') ? val : `${val}Z`;
-  return new Date(utc).toLocaleString('es-PE');
+const fmtFecha = (val) => formatearFechaHoraLocal(val);
+
+const fmtValor = (v) => {
+  if (v === null || v === undefined || v === '') return '∅';
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
 };
 
-const fmtValor = (v) => (v === null || v === undefined || v === '' ? '∅' : String(v));
-
 const BitacoraCambios = ({ onCount }) => {
+  const { avisar } = useInteraccion();
   const [filas, setFilas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [hayMas, setHayMas] = useState(false);
   const [detalle, setDetalle] = useState(null);
-  const [filtros, setFiltros] = useState({ tabla: '', buscar: '', accion: '', fecha_desde: '', fecha_hasta: '' });
+  const [filtros, setFiltros] = useState(FILTROS_VACIOS);
+  const controladorRef = useRef(null);
 
-  const cargar = useCallback(async (offset = 0) => {
+  const cargar = useCallback(async (offset = 0, filtrosActuales = filtros) => {
+    controladorRef.current?.abort();
+    const controlador = new AbortController();
+    controladorRef.current = controlador;
     setLoading(true);
     try {
       const params = { limit: POR_PAGINA, offset };
-      Object.entries(filtros).forEach(([k, v]) => { if (v !== '' && v !== null) params[k] = v; });
-      const res = await api.get('/auditoria/', { params });
+      Object.entries(filtrosActuales).forEach(([k, v]) => { if (v !== '' && v !== null) params[k] = v; });
+      const res = await api.get('/auditoria/', { params, signal: controlador.signal });
       const datos = res.data || [];
-      setFilas(prev => (offset === 0 ? datos : [...prev, ...datos]));
+      setFilas((prev) => (offset === 0 ? datos : [...prev, ...datos]));
       setHayMas(datos.length === POR_PAGINA);
     } catch (error) {
-      console.error('Error al cargar la bitácora:', error);
+      if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED') return;
+      avisoDeCarga(avisar, 'la bitácora de cambios')(error);
       if (offset === 0) setFilas([]);
     } finally {
-      setLoading(false);
+      if (!controlador.signal.aborted) setLoading(false);
     }
-  }, [filtros]);
+  }, [filtros, avisar]);
 
-  // Carga inicial (sin filtros). Después, los filtros se aplican con el botón Buscar.
+  // Carga inicial (sin filtros). Después, los filtros se aplican con el botón Buscar o Limpiar.
   useEffect(() => {
-    let vigente = true;
-    api.get('/auditoria/', { params: { limit: POR_PAGINA, offset: 0 } })
+    const controlador = new AbortController();
+    api.get('/auditoria/', { params: { limit: POR_PAGINA, offset: 0 }, signal: controlador.signal })
       .then((res) => {
-        if (!vigente) return;
         const datos = res.data || [];
         setFilas(datos);
         setHayMas(datos.length === POR_PAGINA);
       })
-      .catch((error) => console.error('Error al cargar la bitácora:', error))
-      .finally(() => vigente && setLoading(false));
-    return () => { vigente = false; };
-  }, []);
+      .catch((error) => {
+        if (error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED') return;
+        avisoDeCarga(avisar, 'la bitácora de cambios')(error);
+      })
+      .finally(() => { if (!controlador.signal.aborted) setLoading(false); });
+    return () => controlador.abort();
+  }, [avisar]);
   useEffect(() => { onCount?.(filas.length); }, [filas, onCount]);
 
-  const limpiar = () => setFiltros({ tabla: '', buscar: '', accion: '', fecha_desde: '', fecha_hasta: '' });
+  const limpiar = () => {
+    setFiltros(FILTROS_VACIOS);
+    cargar(0, FILTROS_VACIOS);
+  };
 
   const inputCls = 'text-xs bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-teal-500';
   const det = detalle ? parsear(detalle.detalles) : null;
@@ -197,15 +213,21 @@ const BitacoraCambios = ({ onCount }) => {
       </section>
 
       {/* MODAL DE DETALLE */}
-      {detalle && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm" onClick={() => setDetalle(null)}>
-          <div className="bg-slate-900 border border-slate-800 rounded-xl shadow-2xl w-full max-w-3xl max-h-[85vh] overflow-hidden flex flex-col text-slate-100" onClick={e => e.stopPropagation()}>
+      <ModalBase
+        abierto={Boolean(detalle)}
+        onCerrar={() => setDetalle(null)}
+        maxWidth="max-w-3xl"
+        className="max-h-[85vh] flex flex-col"
+        etiquetaAria="Detalle de evento en bitácora"
+      >
+        {detalle && (
+          <>
             <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950">
               <div className="flex flex-col gap-0.5">
                 <span className="text-[10px] uppercase tracking-wider font-bold text-teal-400">{detalle.accion}</span>
                 <h3 className="font-bold text-sm text-white">{leg?.identificador || detalle.resumen_legible || detalle.accion}</h3>
               </div>
-              <button onClick={() => setDetalle(null)} className="text-slate-400 hover:text-white text-xs px-2 py-1 rounded hover:bg-slate-800">✕</button>
+              <button type="button" onClick={() => setDetalle(null)} className="text-slate-400 hover:text-white text-xs px-2 py-1 rounded hover:bg-slate-800 cursor-pointer">✕</button>
             </div>
             <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -257,9 +279,9 @@ const BitacoraCambios = ({ onCount }) => {
                 </pre>
               )}
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalBase>
     </>
   );
 };

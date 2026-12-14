@@ -13,14 +13,37 @@ const api = axios.create({
   },
 });
 
-// Response Interceptor: si la sesión expiró o no existe (401), se limpia y se envía al login
+let redirigiendoALogin = false;
+
+/** True solo para las rutas propias de autenticación (/login y /me exacto, NO /usuarios/me/clave). */
+function esRutaAuth(url = '') {
+  const ruta = String(url).split('?')[0].replace(/\/+$/, '');
+  return ruta === '/login' || ruta.endsWith('/login') || ruta === '/me' || ruta === '/api/me';
+}
+
+// Response Interceptor:
+// 1. Si una descarga con responseType='blob' devuelve error JSON, lo decodifica para que mensajeDeError() muestre el mensaje real.
+// 2. Si la sesión expiró o no existe (401), limpia y redirige al login una sola vez.
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
+    const data = error?.response?.data;
+    if (typeof Blob !== 'undefined' && data instanceof Blob) {
+      const tipo = data.type || '';
+      if (tipo.includes('json') || tipo.includes('text') || !tipo) {
+        try {
+          const texto = await data.text();
+          error.response.data = JSON.parse(texto);
+        } catch {
+          // Si no es JSON válido, se mantiene el error original
+        }
+      }
+    }
+
     if (error.response && error.response.status === 401) {
       const url = error.config?.url || '';
-      const esAuth = url.includes('/login') || url.includes('/me');
-      if (!esAuth) {
+      if (!esRutaAuth(url) && !redirigiendoALogin) {
+        redirigiendoALogin = true;
         limpiarSesionLocal();
         if (window.location.pathname !== '/login') {
           window.location.href = '/login';
@@ -28,7 +51,7 @@ api.interceptors.response.use(
       }
     }
     return Promise.reject(error);
-  }
+  },
 );
 
 export default api;

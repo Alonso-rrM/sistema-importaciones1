@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import api from '../services/api';
+import ModalBase from './ModalBase';
+import { registrarProveedorEnCache } from '../hooks/useCatalogosCompartidos';
 import { acortarRazonSocial } from '../utils/textUtils';
 import { CATEGORIA_PROVEEDOR } from '../constants';
 import { mensajeDeError } from '../context/interaccion';
@@ -92,6 +94,7 @@ const FormularioProveedorRapido = ({
 
       const res = await api.post('/proveedores/', payload);
       const nuevoProveedor = res.data;
+      registrarProveedorEnCache(nuevoProveedor);
 
       if (onProveedorCreado) {
         onProveedorCreado(nuevoProveedor);
@@ -106,36 +109,32 @@ const FormularioProveedorRapido = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex justify-center items-center p-4">
-      <div 
-        className="bg-slate-900 border border-slate-800 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-        role="dialog"
-        aria-modal="true"
-      >
-        {/* Cabecera */}
-        <div className="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="flex items-center justify-center w-7 h-7 rounded-lg bg-teal-500/10 text-teal-400 border border-teal-500/20 text-sm font-bold">
-              +
-            </span>
-            <div>
-              <h3 className="text-sm font-bold text-white tracking-wide">
-                Registrar Nuevo Proveedor
-              </h3>
-              <p className="text-[11px] text-slate-400">
-                Se agregará al catálogo y se seleccionará automáticamente
-              </p>
-            </div>
+    <ModalBase abierto onCerrar={onClose} bloqueado={guardando} maxWidth="max-w-lg" etiquetaAria="Registrar Nuevo Proveedor">
+      {/* Cabecera */}
+      <div className="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className="flex items-center justify-center w-7 h-7 rounded-lg bg-teal-500/10 text-teal-400 border border-teal-500/20 text-sm font-bold">
+            +
+          </span>
+          <div>
+            <h3 className="text-sm font-bold text-white tracking-wide">
+              Registrar Nuevo Proveedor
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Se agregará al catálogo y se seleccionará automáticamente
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-white text-lg p-1 rounded-md hover:bg-slate-800 transition leading-none"
-            aria-label="Cerrar"
-          >
-            ✕
-          </button>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={guardando}
+          className="text-slate-400 hover:text-slate-200 text-lg p-1 rounded-md hover:bg-slate-800 transition leading-none cursor-pointer"
+          aria-label="Cerrar"
+        >
+          ✕
+        </button>
+      </div>
 
         {/* Formulario */}
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
@@ -199,7 +198,7 @@ const FormularioProveedorRapido = ({
           {/* Campo RUC / Identificación Fiscal */}
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-              {esPeruano ? 'RUC (11 dígitos) *' : 'Tax ID / Identificación Fiscal (Opcional)'}
+              {esPeruano ? 'RUC (11 dígitos, opcional)' : 'Tax ID / Identificación Fiscal (Opcional)'}
             </label>
             <div className="flex gap-2">
               <input
@@ -288,8 +287,7 @@ const FormularioProveedorRapido = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalBase>
   );
 };
 
