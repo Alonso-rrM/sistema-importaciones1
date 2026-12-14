@@ -10,6 +10,7 @@ import api from '../services/api';
 import { avisoDeCarga, useInteraccion } from '../context/interaccion';
 import useConsulta from '../hooks/useConsulta';
 import useDebounce from '../hooks/useDebounce';
+import { useBancos } from '../hooks/useCatalogosCompartidos';
 import { obtenerRol } from '../utils/session';
 import { ESTADO_PAGO, ROL } from '../constants';
 import EncabezadoPagos from './pagos/EncabezadoPagos';
@@ -36,10 +37,7 @@ const Pagos = () => {
   } = useTipoCambioDelDia();
   const historial = useHistorialPagos(activeTab === PESTANA.HISTORIAL);
 
-  const consultarBancos = useCallback((signal) => api.get('/bancos/', { signal }).then((r) => r.data?.data || r.data || []), []);
-  const { datos: bancos } = useConsulta(consultarBancos, {
-    inicial: [], alFallar: (error) => avisoDeCarga(avisar, 'los bancos')(error),
-  });
+  const { datos: bancos } = useBancos();
 
   // ----- Bandeja de obligaciones -----
   const [busqueda, setBusqueda] = useState('');

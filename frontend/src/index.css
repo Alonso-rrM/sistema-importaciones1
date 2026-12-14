@@ -160,8 +160,6 @@ html.light #root,
 }
 
 .light aside,
-.light section,
-.light header,
 .light .bg-slate-900,
 .light .bg-slate-900\/90,
 .light .bg-slate-900\/80,
@@ -197,15 +195,15 @@ html.light #root,
   color: #1e293b !important;
 }
 
-/* Gradientes sobre tarjetas oscuras */
-.light .from-slate-900,
-.light .to-slate-900 {
-  --tw-gradient-from: #ffffff !important;
-  --tw-gradient-to: #f8fafc !important;
+/* Gradientes de tarjetas oscuras y sombras elevadas suaves en Modo Claro */
+.light .bg-gradient-to-r.from-slate-900 {
+  background-image: linear-gradient(to right, #ffffff, #f8fafc, #ffffff) !important;
 }
 
-.light .via-slate-800\/80 {
-  --tw-gradient-via: #f8fafc !important;
+.light .shadow-lg,
+.light .shadow-xl,
+.light .shadow-2xl {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.04) !important;
 }
 
 /* Riel de barras de progreso (gris nítido, no oscuro ni invisible) */

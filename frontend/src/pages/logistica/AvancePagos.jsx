@@ -46,7 +46,7 @@ export default function AvancePagos({ kpiGastos }) {
   const currentStyle = colorStyles[kpiActual.color] || colorStyles.slate;
 
   return (
-    <div className={`bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 border ${currentStyle.border} rounded-lg p-3.5 shadow-lg transition-all`}>
+    <div className={`bg-gradient-to-r from-white via-slate-50 to-white dark:from-slate-900 dark:via-slate-800/70 dark:to-slate-900 border ${currentStyle.border} rounded-lg p-3.5 shadow-lg transition-all`}>
       {/* ENCABEZADO Y SELECTOR DE ETAPA CON FLECHAS */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2.5 border-b border-slate-800">
         <div className="flex items-center gap-2">

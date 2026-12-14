@@ -3,7 +3,7 @@
 export default function TermometroFinanciero({ estadoCuenta, onVerLiquidacion }) {
   const amortizacion = estadoCuenta?.porcentaje_amortizado ? parseFloat(estadoCuenta.porcentaje_amortizado).toFixed(1) : '0.0';
   return (
-    <div className="bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 border border-teal-500/30 rounded-lg p-3 shadow-md">
+    <div className="bg-gradient-to-r from-white via-slate-50 to-white dark:from-slate-900 dark:via-slate-800/70 dark:to-slate-900 border border-teal-500/30 rounded-lg p-3 shadow-md">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
         <div className="flex items-center gap-2">
           <span className="text-base">📊</span>

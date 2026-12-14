@@ -18,7 +18,7 @@ export default function BibliotecaReportes({
         <span>Biblioteca Central de Reportes & Datasets para Tablas Dinámicas</span>
       </h2>
 
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800/80 to-slate-900 border border-teal-500/40 rounded-xl p-5 shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+      <div className="bg-gradient-to-r from-white via-teal-50/40 to-white dark:from-slate-900 dark:via-slate-800/80 dark:to-slate-900 border border-teal-500/40 rounded-xl p-5 shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
         <div className="space-y-2 max-w-2xl">
           <div className="flex items-center gap-2">
             <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-teal-500/20 text-teal-300 border border-teal-500/40 uppercase tracking-wider">
