@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { CATEGORIA_PROVEEDOR, MONEDA, ROL, STATUS_LLEGADA } from '../constants';
+import api from '../services/api';
+import ModalVisorAdjunto from '../components/ModalVisorAdjunto';
 import EncabezadoPagos from '../pages/pagos/EncabezadoPagos';
 import CockpitEjecutivo from '../pages/reportes/CockpitEjecutivo';
 import PanelAlertasOperativas from '../pages/reportes/PanelAlertasOperativas';
@@ -168,5 +170,44 @@ describe('SeccionGastosOperativos y SeccionRankingProveedores', () => {
     );
     expect(screen.getByText('NAVIERA PACIFICO S.A.C.')).toBeInTheDocument();
     expect(screen.getByText('78%')).toBeInTheDocument();
+  });
+});
+
+describe('ModalVisorAdjunto', () => {
+  it('muestra el nombre original del PDF y lo renderiza en iframe sin cambiarle el nombre', async () => {
+    const spyGet = vi.spyOn(api, 'get').mockResolvedValue({
+      data: new Blob(['%PDF-1.4 demo'], { type: 'application/pdf' }),
+    });
+    const spyCreate = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-pdf');
+    const spyRevoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    try {
+      render(
+        <ModalVisorAdjunto
+          adjunto={{
+            id_adjunto: 42,
+            nombre_original: 'Factura_Naviera_2026.pdf',
+            tipo_mime: 'application/pdf',
+            tamano_bytes: 2048,
+          }}
+          onCerrar={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByText('Factura_Naviera_2026.pdf')).toBeInTheDocument();
+      const iframe = await waitFor(() => {
+        const el = document.querySelector('iframe[title="Factura_Naviera_2026.pdf"]');
+        expect(el).not.toBeNull();
+        return el;
+      });
+      expect(iframe).toHaveAttribute('src', 'blob:mock-pdf');
+      expect(screen.getByRole('button', { name: /Descargar/i })).toHaveAttribute(
+        'title',
+        'Descargar como Factura_Naviera_2026.pdf',
+      );
+    } finally {
+      spyGet.mockRestore();
+      spyCreate.mockRestore();
+      spyRevoke.mockRestore();
+    }
   });
 });
