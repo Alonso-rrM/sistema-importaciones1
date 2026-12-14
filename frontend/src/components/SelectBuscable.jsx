@@ -40,6 +40,7 @@ export default function SelectBuscable({
   return (
     <Select
       unstyled
+      classNamePrefix="rs"
       menuPortalTarget={portal}
       menuPosition="fixed"
       menuPlacement="auto"
@@ -65,6 +66,8 @@ export default function SelectBuscable({
         indicatorSeparator: () => 'bg-slate-200 dark:bg-slate-700 my-1 w-px',
         menu: () => 'mt-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl overflow-hidden',
         menuList: () => 'py-1 max-h-60 overflow-y-auto',
+        group: () => 'py-1',
+        groupHeading: () => 'px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-teal-600 dark:text-teal-400 bg-slate-50 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800',
         option: ({ isSelected, isFocused, isDisabled }) =>
           `px-3 py-2 text-xs transition-colors ${
             isDisabled
