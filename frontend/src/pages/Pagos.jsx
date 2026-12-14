@@ -99,7 +99,8 @@ const Pagos = () => {
   const recargarGastos = async (idGastoPagado = null) => {
     try {
       const nuevaPagina = await recargar();
-      const listaNueva = nuevaPagina?.data || [];
+      if (!nuevaPagina) return;
+      const listaNueva = nuevaPagina.data || [];
       if (idGastoPagado && seleccion.gasto?.id_gasto === idGastoPagado) {
         const actualizado = listaNueva.find((g) => g.id_gasto === idGastoPagado);
         if (actualizado) {

@@ -85,9 +85,8 @@ export default function useConsulta(consultar, { inicial = null, alFallar } = {}
       }
       return datos;
     } catch (error) {
-      if (montadoRef.current && seq === seqRef.current && !esAbortado(error)) {
-        setEstado((anterior) => ({ ...anterior, error, de: consultar, recargando: false }));
-      }
+      if (!montadoRef.current || seq !== seqRef.current || esAbortado(error)) return undefined;
+      setEstado((anterior) => ({ ...anterior, error, de: consultar, recargando: false }));
       throw error;
     }
   }, [consultar]);

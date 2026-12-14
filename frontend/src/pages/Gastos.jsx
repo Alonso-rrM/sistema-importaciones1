@@ -177,7 +177,8 @@ const Gastos = () => {
   const recargarGastos = async () => {
     try {
       const nueva = await recargar();
-      if (gastoDirecto && !nueva?.data?.some((g) => g.id_gasto === gastoDirecto.id_gasto)) {
+      if (!nueva) return;
+      if (gastoDirecto && !nueva.data?.some((g) => g.id_gasto === gastoDirecto.id_gasto)) {
         const res = await api.get('/gastos/', { params: { id_gasto: gastoDirecto.id_gasto, limit: 1 } });
         setGastoDirecto(res.data?.data?.[0] || null);
       }

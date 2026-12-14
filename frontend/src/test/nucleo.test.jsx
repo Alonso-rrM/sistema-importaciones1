@@ -161,6 +161,38 @@ describe('useConsulta (descarte de respuestas tardías y limpieza al pausar)', (
     await act(async () => { resolverPrimera('DATO_VIEJO'); });
     expect(screen.getByTestId('datos')).toHaveTextContent('DATO_NUEVO');
   });
+
+  it('ignora CanceledError cuando recargar es abortado por una nueva recarga o desmontaje', async () => {
+    let recargarFn;
+    let contador = 0;
+    const consulta = (signal) => new Promise((res, rej) => {
+      contador += 1;
+      const actual = contador;
+      if (actual === 1) {
+        res('INICIAL');
+        return;
+      }
+      signal.addEventListener('abort', () => {
+        const err = new Error('canceled');
+        err.name = 'CanceledError';
+        err.code = 'ERR_CANCELED';
+        rej(err);
+      });
+    });
+
+    function DemoRecargar() {
+      const { datos, recargar } = useConsulta(consulta, { inicial: 'VACIO' });
+      recargarFn = recargar;
+      return <span data-testid="datos">{datos}</span>;
+    }
+
+    const { unmount } = render(<DemoRecargar />);
+    await waitFor(() => expect(screen.getByTestId('datos')).toHaveTextContent('INICIAL'));
+
+    const promesa = recargarFn();
+    unmount();
+    await expect(promesa).resolves.toBeUndefined();
+  });
 });
 
 describe('RutaProtegida y AuthProvider', () => {

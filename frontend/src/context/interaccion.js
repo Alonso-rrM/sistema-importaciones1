@@ -34,6 +34,7 @@ export function mensajeDeError(error, porDefecto = 'Error desconocido') {
  */
 export function avisoDeCarga(avisar, que) {
   return (error) => {
+    if (error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError' || error?.name === 'AbortError') return;
     console.error(`Error al cargar ${que}:`, error);
     avisar(`No se pudo cargar ${que}: ${mensajeDeError(error)}`, 'error');
   };
