@@ -118,7 +118,7 @@ function Bandeja({ definicion, c }) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-800/80 p-2 space-y-1 min-h-0">
+      <div className="flex-1 overflow-y-auto p-2 space-y-1.5 min-h-0">
         {c.filtrados.length === 0 ? (
           <div className="p-8 text-center text-slate-500 text-xs">{textos.sinResultados}</div>
         ) : c.filtrados.map((r) => (

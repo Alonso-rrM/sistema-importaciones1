@@ -80,6 +80,7 @@ body {
 
   .dark .row-selected {
     background-color: rgba(13, 148, 136, 0.22) !important;
+    border-color: rgba(20, 184, 166, 0.45) !important;
     border-left-color: #14b8a6 !important;
     color: #f0fdfa !important;
   }

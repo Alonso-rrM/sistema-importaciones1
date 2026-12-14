@@ -66,7 +66,7 @@ export default function BandejaVouchers({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-800/80 p-2 space-y-1 min-h-0">
+      <div className="flex-1 overflow-y-auto p-2 space-y-1.5 min-h-0">
         {isLoading && vouchers.length === 0 ? (
           <div className="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
             <div className="w-6 h-6 border-2 border-teal-500 border-t-transparent rounded-full animate-spin"></div>
