@@ -8,7 +8,12 @@ from sqlalchemy.orm import Session, joinedload
 import models
 from domain.finanzas import amortizacion_de_pago, dias_de_antiguedad, total_amortizado, tramo_de_antiguedad
 from dependencies import get_db, get_current_user
-from services.excel_exporter import generar_excel_sabana_global
+from services.excel_exporter import (
+    generar_excel_gastos_operativos,
+    generar_excel_ranking_proveedores,
+    generar_excel_sabana_global,
+)
+from services import reportes as servicio_reportes
 from constantes import (
     EstadoDocumentario,
     EstadoLevante,
@@ -289,4 +294,93 @@ def exportar_sabana_liquidaciones(
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Access-Control-Expose-Headers": "Content-Disposition"
         }
+    )
+
+
+@router.get("/ranking-proveedores")
+def obtener_ranking_proveedores(
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    id_importador: Optional[int] = None,
+    tipo_cambio_referencial: Optional[Decimal] = Query(default=Decimal("3.80")),
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
+    """Ranking de proveedores por volumen facturado, pagado y deuda pendiente."""
+    tc_ref = servicio_reportes.normalizar_tc_referencial(tipo_cambio_referencial)
+    return servicio_reportes.calcular_ranking_proveedores(db, fecha_inicio, fecha_fin, id_importador, tc_ref)
+
+
+@router.get("/ranking-proveedores/exportar")
+def exportar_ranking_proveedores(
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    id_importador: Optional[int] = None,
+    tipo_cambio_referencial: Optional[Decimal] = Query(default=Decimal("3.80")),
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
+    tc_ref = servicio_reportes.normalizar_tc_referencial(tipo_cambio_referencial)
+    data = servicio_reportes.calcular_ranking_proveedores(db, fecha_inicio, fecha_fin, id_importador, tc_ref)
+    stream, filename = generar_excel_ranking_proveedores(data["proveedores"], float(tc_ref))
+    return StreamingResponse(
+        stream,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Access-Control-Expose-Headers": "Content-Disposition",
+        },
+    )
+
+
+@router.get("/gastos-operativos")
+def obtener_gastos_operativos(
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    id_importador: Optional[int] = None,
+    tipo_cambio_referencial: Optional[Decimal] = Query(default=Decimal("3.80")),
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
+    """Control de gastos operativos por contenedor (SIN FOB ni Flete), más CFR y % operativo sobre CFR."""
+    tc_ref = servicio_reportes.normalizar_tc_referencial(tipo_cambio_referencial)
+    return servicio_reportes.calcular_gastos_operativos_contenedores(db, fecha_inicio, fecha_fin, id_importador, tc_ref)
+
+
+@router.get("/gastos-operativos/exportar")
+def exportar_gastos_operativos(
+    fecha_inicio: Optional[date] = None,
+    fecha_fin: Optional[date] = None,
+    id_importador: Optional[int] = None,
+    tipo_cambio_referencial: Optional[Decimal] = Query(default=Decimal("3.80")),
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
+    tc_ref = servicio_reportes.normalizar_tc_referencial(tipo_cambio_referencial)
+    data = servicio_reportes.calcular_gastos_operativos_contenedores(db, fecha_inicio, fecha_fin, id_importador, tc_ref)
+    stream, filename = generar_excel_gastos_operativos(data["contenedores"], float(tc_ref))
+    return StreamingResponse(
+        stream,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Access-Control-Expose-Headers": "Content-Disposition",
+        },
+    )
+
+
+@router.get("/alertas-operativas")
+def obtener_alertas_operativas(
+    id_importador: Optional[int] = None,
+    dias_alerta_demurrage: int = Query(default=servicio_reportes.DIAS_ALERTA_DEMURRAGE, ge=1, le=90),
+    dias_critico_demurrage: int = Query(default=servicio_reportes.DIAS_CRITICO_DEMURRAGE, ge=1, le=180),
+    db: Session = Depends(get_db),
+    current_user: models.Usuario = Depends(get_current_user),
+):
+    """Alertas de contenedores con riesgo de demurrage/almacenaje y deudas vencidas (> 30 días)."""
+    return servicio_reportes.calcular_alertas_operativas(
+        db,
+        id_importador=id_importador,
+        dias_alerta_demurrage=dias_alerta_demurrage,
+        dias_critico_demurrage=dias_critico_demurrage,
     )
