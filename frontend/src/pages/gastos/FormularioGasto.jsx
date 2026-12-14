@@ -55,7 +55,7 @@ export default function FormularioGasto({
             </button>
           </div>
 
-          <form onSubmit={onGuardar} className="flex-1 overflow-y-auto p-6 space-y-5">
+          <form noValidate onSubmit={onGuardar} className="flex-1 overflow-y-auto p-6 space-y-5">
 
             {camposBloqueados && (
               <div className="p-3 rounded-lg bg-amber-950/40 border border-amber-500/40 text-xs text-amber-200 space-y-1">

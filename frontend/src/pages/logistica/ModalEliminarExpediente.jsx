@@ -72,7 +72,7 @@ export default function ModalEliminarExpediente({ idMaestro, onCerrar, onElimina
         <button
           type="button"
           onClick={eliminar}
-          disabled={!largoValido || eliminando}
+          disabled={eliminando}
           className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-40 rounded-lg cursor-pointer"
         >
           {eliminando ? 'Eliminando...' : 'Eliminar Maestro'}

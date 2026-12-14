@@ -10,7 +10,7 @@ export default function FormularioVoucher({
   formData, setFormData, viewMode, isGuardando, handleGuardar, handleCancelarEdicion, opcionesBancos, opcionesImportadores, tienePagos,
 }) {
   return (
-    <form onSubmit={handleGuardar} className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 space-y-4">
+    <form noValidate onSubmit={handleGuardar} className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 space-y-4">
       <div className="flex items-center justify-between pb-3 border-b border-slate-800">
         <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
           <Pencil size={15} className="text-teal-400 shrink-0" />
