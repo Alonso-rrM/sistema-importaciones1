@@ -3,18 +3,19 @@
  * bancario en una transacción atómica (`POST /pagos/lote`) con vista previa en vivo del saldo restante.
  */
 import { useCallback, useState } from 'react';
-import Select from 'react-select';
 import { Banknote, Layers, ShieldCheck, X } from 'lucide-react';
 import api from '../../services/api';
 import useConsulta from '../../hooks/useConsulta';
-import { ESTILO_SELECT_MORADO as ESTILO_SELECT } from '../../components/estilosSelect';
+import SelectBuscable from '../../components/SelectBuscable';
+import InputNumero from '../../components/InputNumero';
 import { MONEDA } from '../../constants';
-import { mensajeDeError, useInteraccion } from '../../context/interaccion';
-import { convertirMonedaExacta, restarMontosExactos, sumarMontosExactos } from '../../utils/moneda';
+import { avisoDeCarga, mensajeDeError, useInteraccion } from '../../context/interaccion';
+import { convertirMonedaExacta, restarMontosExactos, sumarMontosExactos, tcEsValido } from '../../utils/moneda';
+import { hoyLocalISO } from '../../utils/fechas';
 import { validarMonto } from '../../utils/validaciones';
 import { nuevaClaveIdempotencia } from '../../utils/idempotencia';
 
-const hoy = () => new Date().toISOString().split('T')[0];
+const MAX_ITEMS_LOTE = 50;
 
 function saldoTextoGasto(gasto) {
   const saldo = parseFloat(gasto?.saldo_pendiente ?? gasto?.monto_original ?? 0);
@@ -26,8 +27,9 @@ export default function PanelPagoLote({
 }) {
   const { avisar, confirmar } = useInteraccion();
   const [voucherId, setVoucherId] = useState(null);
-  const [fechaPago, setFechaPago] = useState(hoy);
-  const [tipoCambio, setTipoCambio] = useState(tcSugerido);
+  const [fechaPago, setFechaPago] = useState(hoyLocalISO);
+  // null = sigue al TC oficial SUNAT del encabezado en vivo; texto = editado manualmente
+  const [tipoCambioManual, setTipoCambioManual] = useState(null);
   const [importesPorGasto, setImportesPorGasto] = useState({});
   const [idempotencyKey, setIdempotencyKey] = useState(nuevaClaveIdempotencia);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -48,20 +50,28 @@ export default function PanelPagoLote({
 
   const { datos: opcionesVouchers, cargando: isLoadingVouchers } = useConsulta(
     idImportador ? consultarVouchers : null,
-    { inicial: [], alFallar: (error) => console.error('Error al cargar vouchers para lote:', error) },
+    { inicial: [], alFallar: (error) => avisoDeCarga(avisar, 'los vouchers del importador')(error) },
   );
 
   const voucherSeleccionado = opcionesVouchers.find((op) => op.value === voucherId)?.voucher || null;
   const monedaVoucher = voucherSeleccionado?.moneda || gastos[0]?.moneda || MONEDA.USD;
   const simboloVoucher = monedaVoucher === MONEDA.PEN ? 'S/' : '$';
   const requiereTipoCambio = gastos.some((g) => g.moneda !== monedaVoucher);
+  const tipoCambio = requiereTipoCambio ? (tipoCambioManual ?? tcSugerido) : '1.000';
+  const tipoCambioValido = !requiereTipoCambio || tcEsValido(tipoCambio);
 
   const filas = gastos.map((g) => {
-    const importeTexto = importesPorGasto[g.id_gasto] ?? saldoTextoGasto(g);
-    const debitoVoucher = convertirMonedaExacta(importeTexto, g.moneda, monedaVoucher, tipoCambio);
-    return { gasto: g, importeTexto, debitoVoucher };
+    const saldoBase = saldoTextoGasto(g);
+    const importeTexto = importesPorGasto[g.id_gasto] ?? saldoBase;
+    const excedeSaldo = parseFloat(restarMontosExactos(saldoBase, importeTexto)) < -0.05;
+    const debitoVoucher = tipoCambioValido
+      ? convertirMonedaExacta(importeTexto, g.moneda, monedaVoucher, tipoCambio)
+      : '0.00';
+    return { gasto: g, saldoBase, importeTexto, excedeSaldo, debitoVoucher };
   });
 
+  const haySobrepago = filas.some((f) => f.excedeSaldo);
+  const excedeLimiteItems = filas.length > MAX_ITEMS_LOTE;
   const totalDebitoVoucher = sumarMontosExactos(filas.map((f) => f.debitoVoucher));
   const saldoVoucherTexto = voucherSeleccionado ? parseFloat(voucherSeleccionado.saldo_disponible).toFixed(2) : null;
   const saldoRestanteVoucher = saldoVoucherTexto !== null
@@ -73,6 +83,15 @@ export default function PanelPagoLote({
     setImportesPorGasto((prev) => ({ ...prev, [idGasto]: valor }));
   };
 
+  const handleQuitarGasto = (idGasto) => {
+    setImportesPorGasto((prev) => {
+      const copia = { ...prev };
+      delete copia[idGasto];
+      return copia;
+    });
+    onQuitarGasto(idGasto);
+  };
+
   const procesarLote = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
@@ -80,8 +99,20 @@ export default function PanelPagoLote({
       avisar('Operación denegada: Solo Tesorería o el Administrador pueden liquidar pagos.', 'advertencia');
       return;
     }
+    if (excedeLimiteItems) {
+      setMensajeError(`Un lote admite como máximo ${MAX_ITEMS_LOTE} obligaciones a la vez.`);
+      return;
+    }
     if (!voucherSeleccionado) {
       setMensajeError('Debe seleccionar un Voucher bancario con saldo disponible.');
+      return;
+    }
+    if (requiereTipoCambio && !tipoCambioValido) {
+      setMensajeError('Ingrese un tipo de cambio positivo válido (hasta 4 decimales).');
+      return;
+    }
+    if (haySobrepago) {
+      setMensajeError('Uno o más importes superan el saldo pendiente del gasto. Corrija las filas marcadas en rojo.');
       return;
     }
     if (saldoInsuficiente) {
@@ -100,7 +131,7 @@ export default function PanelPagoLote({
     }
 
     const detalleGastos = filas
-      .map((f) => `• #${f.gasto.id_gasto} (${f.gasto.maestro_factura || '-'} · ${f.gasto.concepto_nombre || 'Gasto'}): ${f.gasto.moneda} ${parseFloat(f.importeTexto).toFixed(2)}`)
+      .map((f) => `• #${f.gasto.id_gasto} (${f.gasto.maestro_factura || '-'} · ${f.gasto.concepto_nombre || 'Gasto'}): ${f.gasto.moneda} ${convertirMonedaExacta(f.importeTexto, f.gasto.moneda, f.gasto.moneda, '1')}`)
       .join('\n');
 
     const confirmado = await confirmar({
@@ -184,7 +215,7 @@ export default function PanelPagoLote({
               <span className="text-base">⚠️</span>
               <span>{mensajeError}</span>
             </div>
-            <button type="button" onClick={() => setMensajeError(null)} className="text-rose-400 hover:text-white">✕</button>
+            <button type="button" onClick={() => setMensajeError(null)} className="text-rose-400 hover:text-rose-200 cursor-pointer">✕</button>
           </div>
         )}
 
@@ -196,13 +227,13 @@ export default function PanelPagoLote({
                 <span>Voucher Bancario Único ({nombreImportador}) *</span>
                 {isLoadingVouchers && <span className="text-purple-400 text-[10px] animate-pulse">Cargando vouchers...</span>}
               </label>
-              <Select
+              <SelectBuscable
+                acento="morado"
                 options={opcionesVouchers}
                 value={opcionesVouchers.find((op) => op.value === voucherId) || null}
                 onChange={(op) => setVoucherId(op ? op.value : null)}
                 placeholder="Seleccionar voucher con saldo para todo el lote..."
                 isClearable
-                styles={ESTILO_SELECT}
                 noOptionsMessage={() => 'No hay vouchers con saldo disponible para este importador'}
               />
             </div>
@@ -214,6 +245,7 @@ export default function PanelPagoLote({
                 </label>
                 <input
                   type="date"
+                  max={hoyLocalISO()}
                   value={fechaPago}
                   onChange={(e) => setFechaPago(e.target.value)}
                   className="w-full text-xs bg-slate-900 border border-slate-700 rounded-lg p-2 text-white focus:outline-none focus:border-purple-500"
@@ -224,26 +256,28 @@ export default function PanelPagoLote({
                 <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1">
                   Tipo de Cambio {requiereTipoCambio ? '(multimoneda)' : '(no requerido)'}
                 </label>
-                <input
-                  type="number"
+                <InputNumero
                   step="0.001"
                   value={tipoCambio}
-                  onChange={(e) => setTipoCambio(e.target.value)}
+                  onChange={(e) => setTipoCambioManual(e.target.value)}
                   disabled={!requiereTipoCambio}
                   className="w-full text-xs font-mono bg-slate-900 border border-slate-700 rounded-lg p-2 text-white disabled:bg-slate-950 disabled:text-slate-500 focus:outline-none focus:border-purple-500"
                 />
+                {requiereTipoCambio && !tipoCambioValido && (
+                  <span className="text-[10px] text-rose-400 block mt-1">Ingrese un T.C. válido mayor a 0.</span>
+                )}
               </div>
             </div>
           </div>
 
           {/* TABLA DE GASTOS DEL LOTE */}
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between">
+            <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
                 Detalle de obligaciones a liquidar
               </span>
               <span className="text-[11px] text-slate-400">
-                Puede editar el importe si desea pagar parcialmente algún gasto
+                Máx. {MAX_ITEMS_LOTE} gastos · edite el importe para pago parcial
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -258,7 +292,7 @@ export default function PanelPagoLote({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
-                  {filas.map(({ gasto: g, importeTexto, debitoVoucher }) => {
+                  {filas.map(({ gasto: g, saldoBase, importeTexto, excedeSaldo, debitoVoucher }) => {
                     const simbolo = g.moneda === MONEDA.PEN ? 'S/' : '$';
                     return (
                       <tr key={g.id_gasto} className="hover:bg-slate-900/40">
@@ -272,27 +306,33 @@ export default function PanelPagoLote({
                           </div>
                         </td>
                         <td className="px-3 py-2 text-right font-mono text-slate-400 whitespace-nowrap">
-                          {simbolo} {saldoTextoGasto(g)}
+                          {simbolo} {saldoBase}
                         </td>
                         <td className="px-3 py-2 text-right">
                           <div className="inline-flex items-center gap-1">
                             <span className="text-[10px] font-mono text-slate-400">{g.moneda}</span>
-                            <input
-                              type="number"
+                            <InputNumero
                               step="0.01"
                               value={importeTexto}
                               onChange={(e) => actualizarImporte(g.id_gasto, e.target.value)}
-                              className="w-24 text-xs font-mono font-bold bg-slate-900 border border-slate-700 rounded px-2 py-1 text-right text-emerald-400 focus:outline-none focus:border-purple-500"
+                              className={`w-24 text-xs font-mono font-bold bg-slate-900 border rounded px-2 py-1 text-right focus:outline-none ${
+                                excedeSaldo
+                                  ? 'border-rose-500 text-rose-400 focus:border-rose-500'
+                                  : 'border-slate-700 text-emerald-400 focus:border-purple-500'
+                              }`}
                             />
                           </div>
+                          {excedeSaldo && (
+                            <div className="text-[10px] text-rose-400 font-semibold mt-0.5">Supera el saldo</div>
+                          )}
                         </td>
                         <td className="px-3 py-2 text-right font-mono font-bold text-purple-300 whitespace-nowrap">
-                          {simboloVoucher} {debitoVoucher}
+                          {tipoCambioValido ? `${simboloVoucher} ${debitoVoucher}` : '—'}
                         </td>
                         <td className="px-2 py-2 text-center">
                           <button
                             type="button"
-                            onClick={() => onQuitarGasto(g.id_gasto)}
+                            onClick={() => handleQuitarGasto(g.id_gasto)}
                             className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
                             title="Quitar del lote"
                           >
@@ -316,7 +356,7 @@ export default function PanelPagoLote({
             <div>
               <span className="text-[10px] uppercase font-bold text-slate-400 block">Total a debitar</span>
               <span className="font-mono font-bold text-base text-purple-300 tabular-nums">
-                {simboloVoucher} {totalDebitoVoucher}
+                {tipoCambioValido ? `${simboloVoucher} ${totalDebitoVoucher}` : '—'}
               </span>
             </div>
             <div>
@@ -328,13 +368,13 @@ export default function PanelPagoLote({
             <div>
               <span className="text-[10px] uppercase font-bold text-slate-400 block">Saldo restante tras lote</span>
               <span className={`font-mono font-bold text-base tabular-nums ${
-                saldoRestanteVoucher === null
+                saldoRestanteVoucher === null || !tipoCambioValido
                   ? 'text-slate-500'
                   : saldoInsuficiente
                     ? 'text-rose-400'
                     : 'text-emerald-400'
               }`}>
-                {saldoRestanteVoucher !== null ? `${simboloVoucher} ${saldoRestanteVoucher}` : '—'}
+                {saldoRestanteVoucher !== null && tipoCambioValido ? `${simboloVoucher} ${saldoRestanteVoucher}` : '—'}
               </span>
               {saldoInsuficiente && (
                 <span className="block text-[10px] text-rose-400 font-semibold">Saldo insuficiente en el voucher</span>
@@ -354,7 +394,7 @@ export default function PanelPagoLote({
 
             <button
               type="submit"
-              disabled={isSubmitting || esUsuarioOperaciones || !voucherSeleccionado || saldoInsuficiente}
+              disabled={isSubmitting || esUsuarioOperaciones || !voucherSeleccionado || saldoInsuficiente || haySobrepago || excedeLimiteItems || !tipoCambioValido}
               className="px-6 py-2.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white rounded-lg text-xs font-bold tracking-wide transition-all shadow-lg shadow-purple-600/20 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
             >
               {isSubmitting ? (

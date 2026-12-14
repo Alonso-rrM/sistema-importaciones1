@@ -87,6 +87,7 @@ export default function BandejaExpedientes({
                   <option value={STATUS_LLEGADA.EN_TRANSITO}>En Tránsito</option>
                   <option value={STATUS_LLEGADA.EN_PUERTO}>En Puerto</option>
                   <option value={STATUS_LLEGADA.EN_ALMACEN_TEMPORAL}>En Almacén Temporal</option>
+                  <option value={STATUS_LLEGADA.PENDIENTE_DESCARGA}>Pendiente Descarga</option>
                   <option value={STATUS_LLEGADA.RETIRO_PROGRAMADO}>Retiro Programado</option>
                   <option value={STATUS_LLEGADA.EN_ALMACEN}>En Almacén</option>
                 </select>

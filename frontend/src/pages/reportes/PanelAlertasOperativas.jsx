@@ -7,6 +7,8 @@ import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Bell, CheckCircle2, Clock, Ship } from 'lucide-react';
 import { MONEDA } from '../../constants';
 
+const fmt = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 export default function PanelAlertasOperativas({ alertas, loading }) {
   const navigate = useNavigate();
   const resumen = alertas?.resumen || {
@@ -19,6 +21,17 @@ export default function PanelAlertasOperativas({ alertas, loading }) {
   };
   const demurrage = alertas?.riesgo_demurrage || [];
   const deudas = alertas?.deudas_vencidas || [];
+
+  if (loading && !alertas) {
+    return (
+      <section className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 text-xs text-slate-400">
+          <Bell size={15} className="text-teal-400 animate-pulse shrink-0" />
+          <span>Evaluando alertas operativas y vencimientos...</span>
+        </div>
+      </section>
+    );
+  }
 
   if (!loading && resumen.total_alertas === 0) {
     return (
@@ -129,7 +142,7 @@ export default function PanelAlertasOperativas({ alertas, loading }) {
               </h3>
             </div>
             <span className="text-[11px] font-mono text-rose-300 font-bold">
-              ${resumen.deuda_vencida_usd.toLocaleString('en-US', { minimumFractionDigits: 2 })} | S/ {resumen.deuda_vencida_pen.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              ${fmt(resumen.deuda_vencida_usd)} | S/ {fmt(resumen.deuda_vencida_pen)}
             </span>
           </div>
 
@@ -161,7 +174,7 @@ export default function PanelAlertasOperativas({ alertas, loading }) {
 
                     <div className="flex items-center gap-2.5 shrink-0">
                       <span className="font-mono font-bold text-rose-300 tabular-nums">
-                        {simbolo} {d.saldo_pendiente.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        {simbolo} {fmt(d.saldo_pendiente)}
                       </span>
                       <button
                         type="button"

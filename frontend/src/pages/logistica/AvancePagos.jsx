@@ -188,15 +188,17 @@ export default function AvancePagos({ kpiGastos }) {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-1">
               {kpiActual.items.map((item, idx) => {
                 const isPagado = item.estado === ESTADO_PAGO.PAGADO;
+                const isParcial = item.estado === ESTADO_PAGO.PARCIAL;
                 const isPendiente = item.estado === ESTADO_PAGO.PENDIENTE;
+                const isConSaldo = isPendiente || isParcial;
                 const isNoRegistrado = item.estado === 'NO_REGISTRADO';
 
                 return (
                   <div
-                    key={idx}
+                    key={item.id_concepto ?? `${item.nombre_concepto}-${idx}`}
                     className={`p-2 rounded border text-xs flex items-center justify-between gap-2 font-mono ${isPagado
                       ? 'bg-emerald-950/20 border-emerald-800/40 text-slate-200'
-                      : isPendiente
+                      : isConSaldo
                         ? 'bg-amber-950/20 border-amber-800/40 text-slate-200'
                         : 'bg-rose-950/20 border-rose-800/40 text-slate-300'
                       }`}
@@ -204,7 +206,7 @@ export default function AvancePagos({ kpiGastos }) {
                     <div className="flex items-center gap-1.5 truncate">
                       <span className="text-sm">
                         {isPagado && '✅'}
-                        {isPendiente && '⏳'}
+                        {isConSaldo && '⏳'}
                         {isNoRegistrado && '⚠️'}
                       </span>
                       <span className="font-semibold truncate text-[11px]" title={item.nombre_concepto}>
@@ -218,10 +220,10 @@ export default function AvancePagos({ kpiGastos }) {
                           PAGADO
                         </span>
                       )}
-                      {isPendiente && (
+                      {isConSaldo && (
                         <div className="text-right">
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-900/60 text-amber-300 border border-amber-700/60 font-bold block">
-                            PENDIENTE
+                            {isParcial ? ESTADO_PAGO.PARCIAL : ESTADO_PAGO.PENDIENTE}
                           </span>
                           {Object.entries(item.saldos_por_moneda || {}).map(([moneda, saldo]) => (
                             <span key={moneda} className="text-[9px] text-amber-400/90 block mt-0.5">

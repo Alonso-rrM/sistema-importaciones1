@@ -1,6 +1,7 @@
-/** Alta de una cuenta: usuario, correo, rol y contraseña (dos veces). Escape cierra el modal. */
-import { useEffect, useEffectEvent, useState } from 'react';
+/** Alta de una cuenta: usuario, correo, rol y contraseña (dos veces). */
+import { useState } from 'react';
 import api from '../../services/api';
+import ModalBase from '../../components/ModalBase';
 import { ROL } from '../../constants';
 import { mensajeDeError, useInteraccion } from '../../context/interaccion';
 import { validarClave, validarCorreo, validarUsuario } from '../../utils/validaciones';
@@ -12,12 +13,6 @@ export default function ModalNuevoUsuario({ roles, onCerrar, onCreado }) {
   const [datos, setDatos] = useState({ username: '', email: '', id_rol: ROL.OPERACIONES, clave: '', repetir: '' });
   const [guardando, setGuardando] = useState(false);
   const cambiar = (campo) => (e) => setDatos((d) => ({ ...d, [campo]: e.target.value }));
-
-  const cerrarConEscape = useEffectEvent((e) => { if (e.key === 'Escape') onCerrar(); });
-  useEffect(() => {
-    window.addEventListener('keydown', cerrarConEscape);
-    return () => window.removeEventListener('keydown', cerrarConEscape);
-  }, []);
 
   const crear = async (e) => {
     e.preventDefault();
@@ -45,11 +40,17 @@ export default function ModalNuevoUsuario({ roles, onCerrar, onCreado }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-      <form onSubmit={crear} className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+    <ModalBase
+      abierto
+      onCerrar={onCerrar}
+      bloqueado={guardando}
+      maxWidth="max-w-md"
+      etiquetaAria="Crear nuevo usuario"
+    >
+      <form onSubmit={crear}>
         <div className="bg-teal-950/40 border-b border-teal-800/50 p-4 flex items-center justify-between">
           <h3 className="text-teal-300 font-bold text-sm">Nuevo usuario</h3>
-          <button type="button" onClick={onCerrar} className="text-slate-400 hover:text-white">✕</button>
+          <button type="button" onClick={onCerrar} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
         </div>
         <div className="p-5 space-y-3">
           <div>
@@ -85,6 +86,6 @@ export default function ModalNuevoUsuario({ roles, onCerrar, onCreado }) {
           </button>
         </div>
       </form>
-    </div>
+    </ModalBase>
   );
 }

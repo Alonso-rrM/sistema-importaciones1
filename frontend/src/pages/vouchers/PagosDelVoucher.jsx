@@ -4,14 +4,19 @@ import { CreditCard, Trash2 } from 'lucide-react';
 import api from '../../services/api';
 import useConsulta from '../../hooks/useConsulta';
 import ModalAnularPago from '../../components/ModalAnularPago';
+import { avisoDeCarga, useInteraccion } from '../../context/interaccion';
 import { MONEDA } from '../../constants';
 
-export default function PagosDelVoucher({ voucher, onPagoReversado }) {
+export default function PagosDelVoucher({ voucher, puedeReversar = false, onPagoReversado }) {
+  const { avisar } = useInteraccion();
   const [pagoAReversar, setPagoAReversar] = useState(null);
   const idVoucher = voucher.id_voucher;
-  const consultar = useCallback(() => api.get(`/vouchers/${idVoucher}/pagos`).then((r) => r.data || []), [idVoucher]);
-  const { datos: pagosVinculados, cargando, recargar } = useConsulta(consultar, {
-    inicial: [], alFallar: (error) => console.error('Error al cargar pagos vinculados:', error),
+  const consultar = useCallback(
+    (signal) => api.get(`/vouchers/${idVoucher}/pagos`, { signal }).then((r) => r.data || []),
+    [idVoucher],
+  );
+  const { datos: pagosVinculados, cargando, error, recargar } = useConsulta(consultar, {
+    inicial: [], alFallar: (err) => avisoDeCarga(avisar, 'los pagos del voucher')(err),
   });
 
   return (
@@ -31,6 +36,10 @@ export default function PagosDelVoucher({ voucher, onPagoReversado }) {
         <div className="py-4 text-center text-slate-500 text-xs">
           <div className="w-4 h-4 border-2 border-purple-500 border-t-transparent rounded-full animate-spin mx-auto mb-1"></div>
           <span>Cargando pagos vinculados...</span>
+        </div>
+      ) : error ? (
+        <div className="py-4 text-center text-rose-400 text-xs bg-rose-950/20 rounded-lg border border-rose-500/30">
+          No se pudieron cargar los pagos vinculados de este voucher.
         </div>
       ) : pagosVinculados.length === 0 ? (
         <div className="py-4 text-center text-slate-500 text-xs bg-slate-900/40 rounded-lg border border-slate-800/60">
@@ -76,15 +85,17 @@ export default function PagosDelVoucher({ voucher, onPagoReversado }) {
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setPagoAReversar(pago)}
-                  className="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
-                  title="Anular este pago y restituir el saldo al voucher"
-                >
-                  <Trash2 size={13} className="shrink-0" />
-                  <span>Reversar</span>
-                </button>
+                {puedeReversar && (
+                  <button
+                    type="button"
+                    onClick={() => setPagoAReversar(pago)}
+                    className="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                    title="Anular este pago y restituir el saldo al voucher"
+                  >
+                    <Trash2 size={13} className="shrink-0" />
+                    <span>Reversar</span>
+                  </button>
+                )}
               </div>
             </div>
           ))}

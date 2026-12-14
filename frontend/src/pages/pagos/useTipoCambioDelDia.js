@@ -3,11 +3,9 @@ import { useCallback, useState } from 'react';
 import api from '../../services/api';
 import useConsulta from '../../hooks/useConsulta';
 import { mensajeDeError, useInteraccion } from '../../context/interaccion';
+import { hoyLocalISO } from '../../utils/fechas';
 
-export function hoyISO() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+export const hoyISO = hoyLocalISO;
 
 // Número positivo con hasta 3 decimales (ej. 3.477)
 const validarTc = (valor) => (/^\d{1,2}(\.\d{1,3})?$/.test(valor) && parseFloat(valor) > 0
@@ -16,9 +14,19 @@ const validarTc = (valor) => (/^\d{1,2}(\.\d{1,3})?$/.test(valor) && parseFloat(
 export default function useTipoCambioDelDia() {
   const { avisar, pedirDatos } = useInteraccion();
   const [consultandoSunat, setConsultandoSunat] = useState(false);
-  // Si no hay TC registrado para hoy el servidor responde 404: se muestra como "no registrado"
-  const consultar = useCallback(() => api.get(`/tipo-cambio/${hoyISO()}`).then((r) => r.data).catch(() => null), []);
-  const { datos: tcOficial, setDatos } = useConsulta(consultar);
+  // Solo 404 significa "no registrado hoy"; otros errores se informan al usuario
+  const consultar = useCallback(
+    (signal) => api.get(`/tipo-cambio/${hoyLocalISO()}`, { signal })
+      .then((r) => r.data)
+      .catch((err) => {
+        if (err?.response?.status === 404) return null;
+        throw err;
+      }),
+    [],
+  );
+  const { datos: tcOficial, setDatos } = useConsulta(consultar, {
+    alFallar: (err) => avisar(`No se pudo consultar el TC del día: ${mensajeDeError(err)}`, 'advertencia'),
+  });
 
   const registrar = async (sugeridoSunat = null) => {
     const origen = sugeridoSunat && typeof sugeridoSunat === 'object' && 'precio_venta' in sugeridoSunat
@@ -67,7 +75,7 @@ export default function useTipoCambioDelDia() {
     } catch (err) {
       setConsultandoSunat(false);
       avisar(
-        `No se pudo consultar el TC en SUNAT: ${mensajeDeError(err)}. Puede registrarlo manualmente con «Registrar».`,
+        `No se pudo consultar el TC en SUNAT: ${mensajeDeError(err)}. Puede registrarlo con «Manual».`,
         'advertencia',
       );
     }

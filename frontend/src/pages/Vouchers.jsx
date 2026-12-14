@@ -2,28 +2,31 @@
  * VOUCHERS BANCARIOS: depósitos de cada importador que financian los pagos.
  * Partes en pages/vouchers/: BandejaVouchers · DetalleVoucher · FormularioVoucher · PagosDelVoucher · ModalEliminarVoucher
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Scale, Ticket } from 'lucide-react';
 import api from '../services/api';
 import useConsulta from '../hooks/useConsulta';
 import useDebounce from '../hooks/useDebounce';
-import { MONEDA } from '../constants';
+import { useBancos, useImportadores } from '../hooks/useCatalogosCompartidos';
+import { MONEDA, ROL } from '../constants';
 import { avisoDeCarga, mensajeDeError, useInteraccion } from '../context/interaccion';
 import { validarMonto } from '../utils/validaciones';
+import { hoyLocalISO } from '../utils/fechas';
+import { obtenerRol } from '../utils/session';
 import BandejaVouchers from './vouchers/BandejaVouchers';
 import DetalleVoucher from './vouchers/DetalleVoucher';
 import ModalEliminarVoucher from './vouchers/ModalEliminarVoucher';
 import { FILTRO_SALDO } from './vouchers/filtros';
 
-const FORMULARIO_VACIO = {
+const formularioVacio = () => ({
   banco_id: null,
   id_importador: null,
   numero_operacion: '',
   monto_total: '',
   moneda: MONEDA.USD,
-  fecha_transferencia: ''
-};
+  fecha_transferencia: hoyLocalISO(),
+});
 
 const formularioDesdeVoucher = (v) => ({
   banco_id: v.banco_id || null,
@@ -40,6 +43,8 @@ const Vouchers = () => {
   const navigate = useNavigate();
   const [viewMode, setViewMode] = useState('DETALLE');
   const [selectedId, setSelectedId] = useState(null);
+  const [voucherEditando, setVoucherEditando] = useState(null);
+  const puedeEscribir = [ROL.SUPERADMIN, ROL.FINANZAS].includes(obtenerRol());
 
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 400);
@@ -49,23 +54,18 @@ const Vouchers = () => {
 
   const [isGuardando, setIsGuardando] = useState(false);
   const [voucherAEliminar, setVoucherAEliminar] = useState(null);
-  const [formData, setFormData] = useState(FORMULARIO_VACIO);
+  const [formData, setFormData] = useState(formularioVacio);
 
-  const consultarCatalogos = useCallback(async () => {
-    const [resBancos, resImportadores] = await Promise.all([api.get('/bancos/'), api.get('/importadores/')]);
-    const bancos = resBancos.data?.data || resBancos.data || [];
-    const importadores = resImportadores.data?.data || resImportadores.data || [];
-    return {
-      bancos: bancos.map((b) => ({ value: b.id_banco, label: b.nombre })),
-      importadores: importadores.map((i) => ({ value: i.id_importador, label: i.nombre })),
-    };
-  }, []);
-  const { datos: catalogos } = useConsulta(consultarCatalogos, {
-    inicial: { bancos: [], importadores: [] },
-    alFallar: (error) => avisoDeCarga(avisar, 'los catálogos')(error),
-  });
-  const opcionesBancos = catalogos.bancos;
-  const opcionesImportadores = catalogos.importadores;
+  const { datos: bancosRaw } = useBancos();
+  const { datos: importadoresRaw } = useImportadores();
+  const opcionesBancos = useMemo(
+    () => bancosRaw.map((b) => ({ value: b.id_banco, label: b.nombre })),
+    [bancosRaw],
+  );
+  const opcionesImportadores = useMemo(
+    () => importadoresRaw.map((i) => ({ value: i.id_importador, label: i.nombre })),
+    [importadoresRaw],
+  );
 
   const consultarVouchers = useCallback((signal) => {
     const params = { page, limit, search: debouncedSearch.trim() || undefined };
@@ -74,30 +74,34 @@ const Vouchers = () => {
     return api.get('/vouchers/', { params, signal }).then((r) => r.data);
   }, [page, limit, debouncedSearch, filtroSaldo]);
   const { datos: paginaVouchers, cargando: isLoading, recargar } = useConsulta(consultarVouchers, {
-    alFallar: () => avisar('No se pudo conectar con el servidor de vouchers.', 'error'),
+    alFallar: (error) => avisoDeCarga(avisar, 'los vouchers')(error),
   });
   const vouchers = paginaVouchers?.data || [];
   const totalPages = paginaVouchers?.total_paginas || 1;
   const totalRegistros = paginaVouchers?.total_registros || 0;
-  const cargarVouchers = () => recargar().catch(() => avisar('No se pudo conectar con el servidor de vouchers.', 'error'));
+  const cargarVouchers = () => recargar().catch((error) => avisoDeCarga(avisar, 'los vouchers')(error));
 
   const selectedVoucher = vouchers.find((v) => v.id_voucher === selectedId)
+    || (viewMode === 'MODIFICAR' ? voucherEditando : null)
     || (viewMode === 'DETALLE' ? vouchers[0] || null : null);
 
   const handleSelect = (v) => {
     setSelectedId(v.id_voucher);
+    setVoucherEditando(null);
     setViewMode('DETALLE');
   };
 
   const handleNuevo = () => {
     setSelectedId(null);
+    setVoucherEditando(null);
     setViewMode('NUEVO');
-    setFormData(FORMULARIO_VACIO);
+    setFormData(formularioVacio());
   };
 
   const handleModificar = () => {
     if (!selectedVoucher) return;
     setSelectedId(selectedVoucher.id_voucher);
+    setVoucherEditando(selectedVoucher);
     setFormData(formularioDesdeVoucher(selectedVoucher));
     setViewMode('MODIFICAR');
   };
@@ -108,11 +112,14 @@ const Vouchers = () => {
 
   const handleGuardar = async (e) => {
     e.preventDefault();
+    if (isGuardando) return;
     if (!formData.banco_id) return avisar('Debe seleccionar una entidad bancaria.', 'error');
     if (!formData.id_importador) return avisar('Debe seleccionar la empresa importadora.', 'error');
     if (!formData.numero_operacion.trim()) return avisar('Debe ingresar el número de operación.', 'error');
     const monto = validarMonto(formData.monto_total, { etiqueta: 'El monto total' });
     if (monto.error) return avisar(monto.error, 'error');
+    if (!formData.fecha_transferencia) return avisar('Debe indicar la fecha de transferencia.', 'error');
+    if (formData.fecha_transferencia > hoyLocalISO()) return avisar('La fecha de transferencia no puede ser futura.', 'error');
 
     setIsGuardando(true);
     try {
@@ -122,16 +129,20 @@ const Vouchers = () => {
         numero_operacion: formData.numero_operacion.trim(),
         monto_total: monto.valor,
         moneda: formData.moneda,
-        fecha_transferencia: formData.fecha_transferencia || null
+        fecha_transferencia: formData.fecha_transferencia,
       };
       if (viewMode === 'NUEVO') {
         const res = await api.post('/vouchers/', payload);
         avisar('✅ Voucher registrado exitosamente.', 'exito');
+        setFiltroSaldo(FILTRO_SALDO.TODOS);
+        setPage(1);
         await cargarVouchers();
         setSelectedId(res.data?.id_voucher || null);
       } else {
-        await api.put(`/vouchers/${selectedVoucher.id_voucher}`, { ...payload, version: formData.version });
+        const idObjetivo = voucherEditando?.id_voucher || selectedVoucher?.id_voucher;
+        await api.put(`/vouchers/${idObjetivo}`, { ...payload, version: formData.version });
         avisar('✅ Voucher actualizado exitosamente.', 'exito');
+        setVoucherEditando(null);
         await cargarVouchers();
       }
       setViewMode('DETALLE');
@@ -167,16 +178,18 @@ const Vouchers = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={handleNuevo}
-            className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-lg transition-colors shadow-lg shadow-teal-600/20 flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus size={14} className="shrink-0" />
-            <span>Nuevo Voucher</span>
-          </button>
+          {puedeEscribir && (
+            <button
+              onClick={handleNuevo}
+              className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-lg transition-colors shadow-lg shadow-teal-600/20 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus size={14} className="shrink-0" />
+              <span>Nuevo Voucher</span>
+            </button>
+          )}
           <button
             onClick={() => navigate('/app/pagos')}
-            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-purple-300 text-xs font-semibold rounded-lg border border-purple-500/30 transition-colors flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-purple-300 text-xs font-semibold rounded-lg border border-purple-500/30 transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <Scale size={14} className="shrink-0" />
             <span>Ir a Pagos</span>
@@ -195,6 +208,7 @@ const Vouchers = () => {
         <DetalleVoucher
           selectedVoucher={selectedVoucher}
           viewMode={viewMode}
+          puedeEscribir={puedeEscribir}
           bancoSeleccionadoNombre={bancoSeleccionadoNombre}
           importadorSeleccionadoNombre={importadorSeleccionadoNombre}
           voucherTieneUso={tienePagos}
@@ -209,7 +223,7 @@ const Vouchers = () => {
           onEliminar={setVoucherAEliminar}
           onLiquidar={() => navigate('/app/pagos')}
           onGuardar={handleGuardar}
-          onCancelarEdicion={() => setViewMode('DETALLE')}
+          onCancelarEdicion={() => { setVoucherEditando(null); setViewMode('DETALLE'); }}
           onPagoReversado={cargarVouchers}
         />
       </div>

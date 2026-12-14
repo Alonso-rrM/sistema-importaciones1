@@ -63,15 +63,16 @@ Frontend (`frontend/src/`):
 
 - Cada pantalla grande solo COMPONE; sus partes viven en una carpeta con su nombre:
   `pages/dams/`, `pages/gastos/`, `pages/logistica/`, `pages/pagos/`, `pages/reportes/`, `pages/vouchers/`, `pages/conceptos/`.
-- `hooks/useConsulta.js`: TODA carga de datos. `useConsulta(consultar, { inicial, alFallar })` con `consultar`
-  memorizada (`useCallback`/`useMemo`); da `datos`, `cargando`, `recargar()` y `setDatos()`. Descarta respuestas tardías.
+- `hooks/useConsulta.js`: carga de listas/detalles puntuales con cancelación `AbortController` y descarte de respuestas tardías; `hooks/useCatalogosCompartidos.js` + `services/queryClient.js` (`@tanstack/react-query` v5): caché compartido en memoria para los 7 catálogos de referencia con invalidación automática al crear/editar.
+- `context/AuthContext.jsx` (`useAuth`) + `components/RutaProtegida.jsx`: estado reactivo de sesión (`/me`) y guardias RBAC por ruta.
 - `context/interaccion.js` (`useInteraccion`): `avisar`, `confirmar` y `pedirDatos`, diálogos propios
   (`components/ProveedorInteraccion.jsx`). `mensajeDeError(error)` traduce el error del backend.
 - `components/catalogo/PantallaCatalogo.jsx` + `pages/catalogos/definiciones.js`: los siete catálogos
   (bancos, almacenes, agentes, importadores, proveedores, comprobantes, conceptos) son una DEFINICIÓN, no una pantalla copiada.
-- `components/ModalAnularPago.jsx`: única forma de anular/reversar un pago (Pagos, Gastos y Vouchers);
-  exporta `LARGO_MINIMO_MOTIVO`. `utils/reversion.js` avisa si la anulación le quitó el levante a una DAM.
-- `components/estilosSelect.js`: estilos de react-select (`ESTILO_SELECT_TEAL`, `ESTILO_SELECT_MORADO`).
+- `components/ModalBase.jsx`: portal compartido con apilamiento automático de `z-index` y pila global de `Escape` (evita colisiones entre modales y diálogos `[data-dialogo]`). `components/ModalAnularPago.jsx`: única forma de anular/reversar un pago; exporta `LARGO_MINIMO_MOTIVO`. `utils/reversion.js` avisa si la anulación le quitó el levante a una DAM.
+- `components/SelectBuscable.jsx`: wrapper de `react-select` (`unstyled` + `menuPortalTarget={document.body}` + `menuPlacement="auto"`, `acento="teal"|"morado"`) para evitar recortes en drawers y conflictos con el modo claro.
+- `components/InputNumero.jsx`: entrada numérica que bloquea rueda del mouse y teclas `e`/`+`/`-` para evitar cambios accidentales de montos.
+- `utils/fechas.js`: helpers de fecha en zona horaria local (`fechaLocalISO`, `hoyLocalISO`, `parsearFechaUtc`, `formatearFechaHoraLocal`, `formatearFechaLocal`).
 - `utils/validaciones.js`: copia de `domain/validaciones.py` para avisar antes de enviar (`validarRuc`,
   `validarNumeroDam`, `validarComprobante`, `validarCda`, `validarDocumentoGasto`, `validarMonto`, `validarUsuario`,
   `validarCorreo`, `validarClave`); devuelven `{ valor, error }`. `utils/confirmarCda.js`: aviso si el C.D.A. no es de la DAM.
@@ -193,6 +194,7 @@ Se trabajó punto por punto en la rama `claude/exciting-einstein-sntfhn`; el Pul
 - Hecho también (`feat/endurecimiento-tecnologico`, migración `f6a1c8e3b904`): salida de `passlib` a `bcrypt` directo (`4.3.0`), observabilidad (`services/observabilidad.py`: `X-Request-ID`, `logs/erp.log` rotativo y `GET /health`), reglas `B`/`S` en `ruff` y `pytest-cov` en CI, invariantes financieras `CHECK` + índices GIN `pg_trgm` + `scripts/verificar_cuadre.py` + limpieza de `registro_idempotencia` (>7 días), y despliegue de producción con `Caddyfile` + `scripts/iniciar_produccion.ps1`.
 - Hecho también (`feat/tesoreria-tc-y-lotes`): consulta automática del TC oficial SUNAT vía ApiPeru (`GET /sunat/tipo-cambio` en `services/sunat.py` + botón «Traer de SUNAT» en `EncabezadoPagos.jsx`), pago atómico por lote desde un mismo voucher (`POST /pagos/lote` en `services/pagos.py` + `PanelPagoLote.jsx`), fix del pipeline de carga en `routers/reportes.py` (`RETIRO PROGRAMADO`), adjuntos PDF/imagen en Gastos y Vouchers (`routers/adjuntos.py`, `services/adjuntos.py`, `SeccionAdjuntos.jsx`, migración `a2c4e6f8b103`), pruebas de componentes Frontend con Vitest + Testing Library (`frontend/src/test/componentes.test.jsx`), y restricciones `CHECK` categóricas en PostgreSQL (migración `b3d5f7a9c204`).
 - Hecho también (`feat/reportes-gerenciales-y-alertas`): servicio `services/reportes.py` con Ranking & Exposición de Proveedores (`GET /reportes/ranking-proveedores` + Excel), Control de Gastos Operativos por Contenedor estrictamente SIN FOB ni Flete (`GET /reportes/gastos-operativos` + `% Operativo / CFR` + Excel), y Alertas Operativas (`GET /reportes/alertas-operativas`: riesgo de demurrage ≥7/15 días + deudas vencidas >30 días), con pestañas y vistas en `frontend/src/pages/reportes/`.
+- Hecho también (`feat/saneamiento-frontend`): filtros exactos `id_gasto`/`id_dam`/`id_maestro` en `GET /gastos/`, `utils/fechas.js` (zona local), `SelectBuscable` (portal sin recortes), `InputNumero` (sin cambios por rueda/teclas `e+-`), `ModalBase` (pila de `Escape` y `z-index`), corrección de 403 al editar observaciones de gastos pagados/parciales y de flujos en Pagos/Vouchers/Logística/DAMs/Reportes/Adjuntos/Admin/Usuarios/Auditoría, saneamiento de `index.css` con paleta propia WCAG-AA para Modo Claro, `AuthContext` + `RutaProtegida` RBAC, y adopción de `@tanstack/react-query` v5 (`useCatalogosCompartidos.js`) con pruebas en `tests/test_gastos_filtros.py` y `frontend/src/test/nucleo.test.jsx`.
 - Pendiente: activar `CHECK` en `cat_proveedores.categoria` tras normalizar el registro histórico `'EXTRANJERO'` (`verificar_valores.py`).
 - La PC de la casa ya está al día (migración `d3f81a6b2c45`, `SECRET_KEY` y contraseña de PostgreSQL renovadas).
 - Pendiente del lado de la usuaria: actualizar la PC del trabajo desde `main` (respaldo, migraciones

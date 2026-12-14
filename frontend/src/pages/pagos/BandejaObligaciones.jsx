@@ -27,8 +27,10 @@ export default function BandejaObligaciones({
           <span className="absolute inset-y-0 left-3 flex items-center text-slate-400 text-xs"><Search size={14} className="inline-block shrink-0" /></span>
           {busqueda && (
             <button
-              onClick={() => setBusqueda('')}
-              className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-white text-xs"
+              type="button"
+              onClick={() => { setBusqueda(''); setPagina(1); }}
+              className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-white text-xs cursor-pointer"
+              aria-label="Limpiar búsqueda"
             >
               ✕
             </button>
@@ -40,32 +42,32 @@ export default function BandejaObligaciones({
           <button
             type="button"
             onClick={() => { setFiltro(FILTRO_PENDIENTES); setPagina(1); }}
-            className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${filtro === FILTRO_PENDIENTES
+            className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${filtro === FILTRO_PENDIENTES
                 ? 'bg-purple-600 text-white shadow'
                 : 'bg-slate-800 text-slate-400 hover:text-slate-200'
               }`}
           >
-            Pendientes ({totalRegistros})
+            Pendientes{filtro === FILTRO_PENDIENTES ? ` (${totalRegistros})` : ''}
           </button>
           <button
             type="button"
             onClick={() => { setFiltro(''); setPagina(1); }}
-            className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${filtro === ''
+            className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${filtro === ''
                 ? 'bg-purple-600 text-white shadow'
                 : 'bg-slate-800 text-slate-400 hover:text-slate-200'
               }`}
           >
-            Todos
+            Todos{filtro === '' ? ` (${totalRegistros})` : ''}
           </button>
           <button
             type="button"
             onClick={() => { setFiltro(ESTADO_PAGO.PAGADO); setPagina(1); }}
-            className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${filtro === ESTADO_PAGO.PAGADO
+            className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${filtro === ESTADO_PAGO.PAGADO
                 ? 'bg-purple-600 text-white shadow'
                 : 'bg-slate-800 text-slate-400 hover:text-slate-200'
               }`}
           >
-            Liquidados
+            Liquidados{filtro === ESTADO_PAGO.PAGADO ? ` (${totalRegistros})` : ''}
           </button>
         </div>
 

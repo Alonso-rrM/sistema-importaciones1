@@ -4,7 +4,7 @@
  * el % operativo sobre CFR para detectar desvíos, y el CFR / Costo Puesto Total como referencia separada.
  */
 import { useState } from 'react';
-import { Download, RefreshCw, Search, TrendingUp } from 'lucide-react';
+import { Download, RefreshCw, Search, TrendingUp, X } from 'lucide-react';
 
 const fmtUsd = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtPen = (n) => `S/ ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -116,9 +116,19 @@ export default function SeccionGastosOperativos({ data, loading, isExportando, o
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
               placeholder="Filtrar por factura, contenedor, importador..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-teal-500"
+              className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-teal-500"
             />
             <Search size={13} className="absolute left-2.5 top-2 text-slate-400" />
+            {busqueda && (
+              <button
+                type="button"
+                onClick={() => setBusqueda('')}
+                className="absolute right-2 top-1.5 text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Limpiar búsqueda"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
           <span className="text-[11px] font-mono text-slate-400">
             {loading ? 'Calculando...' : `Mostrando ${filtrados.length} de ${contenedores.length} contenedores`}

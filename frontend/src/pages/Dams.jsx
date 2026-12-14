@@ -16,6 +16,7 @@ import BandejaDams from './dams/BandejaDams';
 import AccionesAduanerasDam from './dams/AccionesAduanerasDam';
 import GastosDeLaDam from './dams/GastosDeLaDam';
 import ModalEliminarDam from './dams/ModalEliminarDam';
+import InputNumero from '../components/InputNumero';
 
 const FORMULARIO_VACIO = {
   id_maestro: '',
@@ -114,16 +115,16 @@ const Dams = () => {
   const cargarDams = () => recargarDams().catch((error) => avisoDeCarga(avisar, 'la lista de DAMs')(error));
 
   const consultarGastos = useCallback(
-    (signal) => api.get('/gastos/', { params: { search: damGastos, limit: 100 }, signal }).then((r) => r.data?.data || []),
-    [damGastos],
+    (signal) => api.get('/gastos/', { params: { id_dam: selectedId, limit: 100 }, signal }).then((r) => r.data?.data || []),
+    [selectedId],
   );
   const { datos: gastosVinculados, cargando: isLoadingGastos, recargar: recargarGastos } = useConsulta(
-    damGastos ? consultarGastos : null,
+    selectedId && viewMode === 'MODIFICAR' ? consultarGastos : null,
     { inicial: [], alFallar: (error) => avisoDeCarga(avisar, 'los gastos de la DAM')(error) },
   );
   const mostrarGastosDe = (numeroDam) => {
-    if (numeroDam === damGastos) recargarGastos().catch(() => {});
-    else setDamGastos(numeroDam || null);
+    setDamGastos(numeroDam || null);
+    if (selectedId) recargarGastos().catch((error) => avisoDeCarga(avisar, 'los gastos de la DAM')(error));
   };
 
   useEffect(() => {
@@ -175,7 +176,11 @@ const Dams = () => {
       if (error) return avisar(error, 'advertencia');
       numeroDam = valor;
     }
-    const monto = validarMonto(formData.monto_valor_provisional_usd, { etiqueta: 'El monto garantizado', opcional: true });
+    const maestroObjetivo = maestrosMap[formData.id_maestro];
+    const esMaestroGarantizado = maestroObjetivo?.tipo_valor === TIPO_VALOR.GARANTIZADO;
+    const monto = esMaestroGarantizado
+      ? validarMonto(formData.monto_valor_provisional_usd, { etiqueta: 'El monto garantizado', opcional: true })
+      : { valor: null, error: null };
     if (monto.error) return avisar(monto.error, 'advertencia');
 
     setIsGuardando(true);
@@ -185,7 +190,7 @@ const Dams = () => {
         numero_de_dam: numeroDam,
         serie: formData.serie?.trim() || null,
         canal_control: formData.canal_control || CANAL_CONTROL.VERDE,
-        monto_valor_provisional_usd: monto.valor,
+        monto_valor_provisional_usd: esMaestroGarantizado ? monto.valor : null,
         estado_dam: formData.estado_dam || ESTADO_DAM.NUMERADA
       };
 
@@ -196,8 +201,12 @@ const Dams = () => {
       } else {
         await api.put(`/dams/${selectedId}`, payload);
       }
-      setFormData((prev) => ({ ...prev, numero_de_dam: numeroDam }));
-      mostrarGastosDe(numeroDam);
+      setFormData((prev) => ({
+        ...prev,
+        numero_de_dam: numeroDam,
+        monto_valor_provisional_usd: esMaestroGarantizado ? prev.monto_valor_provisional_usd : '',
+      }));
+      setDamGastos(numeroDam);
 
       await recargarDams();
       setHasUnsavedChanges(false);
@@ -220,21 +229,24 @@ const Dams = () => {
       setFormData(prev => ({ ...prev, estado_dam: nuevoEstado }));
       cargarDams();
     } catch (err) {
-      avisar(`Error al actualizar estado: ${err.response?.data?.detail || 'Error desconocido'}`, 'error');
+      avisar(`Error al actualizar estado: ${mensajeDeError(err, 'Error desconocido')}`, 'error');
     }
   };
 
   const handleEliminarConfirm = async () => {
-    if (!modalEliminar.motivo || modalEliminar.motivo.length < 10) return avisar('Debe ingresar un motivo válido de al menos 10 caracteres.', 'advertencia');
+    const motivoLimpio = (modalEliminar.motivo || '').trim();
+    if (motivoLimpio.length < 10) return avisar('Debe ingresar un motivo válido de al menos 10 caracteres.', 'advertencia');
     try {
-      await api.delete(`/dams/${modalEliminar.id}`, { data: { motivo: modalEliminar.motivo } });
+      await api.delete(`/dams/${modalEliminar.id}`, { data: { motivo: motivoLimpio } });
       setModalEliminar({ open: false, id: null, motivo: '' });
       setSelectedId(null);
       setViewMode(null);
+      setHasUnsavedChanges(false);
+      setDamGastos(null);
       cargarDams();
       avisar('✅ Declaración DAM eliminada.', 'exito');
     } catch (error) {
-      avisar(`Error al eliminar: ${error.response?.data?.detail || 'Error desconocido'}`, 'error');
+      avisar(`Error al eliminar: ${mensajeDeError(error, 'Error desconocido')}`, 'error');
     }
   };
 
@@ -252,7 +264,7 @@ const Dams = () => {
 
       await descargarExcel('/dams/exportar', params, 'Reporte_Dams.xlsx');
     } catch (error) {
-      avisar(`Error al exportar reporte: ${error.response?.data?.detail || error.message || 'Error desconocido'}`, 'error');
+      avisar(`Error al exportar reporte: ${mensajeDeError(error, 'Error desconocido')}`, 'error');
     } finally {
       setIsExportando(false);
     }
@@ -422,12 +434,12 @@ const Dams = () => {
                     {esGarantizado && (
                       <div>
                         <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Monto Valor Garantizado (USD) *</label>
-                        <input
-                          type="number"
+                        <InputNumero
                           step="0.01"
+                          min="0"
                           required
                           value={formData.monto_valor_provisional_usd}
-                          onChange={e => handleFormChange('monto_valor_provisional_usd', e.target.value)}
+                          onChange={(e) => handleFormChange('monto_valor_provisional_usd', e.target.value)}
                           placeholder="0.00"
                           className="w-full bg-slate-900 border border-slate-600 focus:border-teal-500 text-emerald-400 font-mono text-xs rounded px-2.5 py-2 text-right font-bold"
                         />

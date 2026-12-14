@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import { mensajeDeError } from '../context/interaccion';
+import { validarClave, validarCorreo, validarUsuario } from '../utils/validaciones';
 
 export default function Setup() {
   const navigate = useNavigate();
@@ -12,41 +14,43 @@ export default function Setup() {
     username: '',
     email: '',
     password: '',
-    confirmar_password: ''
+    confirmar_password: '',
   });
 
-  const handleChange = (campo, valor) => setForm(prev => ({ ...prev, [campo]: valor }));
+  useEffect(() => {
+    api.get('/setup/status')
+      .then((res) => { if (res.data?.inicializado) navigate('/login', { replace: true }); })
+      .catch(() => {});
+  }, [navigate]);
+
+  const handleChange = (campo, valor) => setForm((prev) => ({ ...prev, [campo]: valor }));
 
   const handleInicializar = async (e) => {
     e.preventDefault();
     setError('');
 
+    const u = validarUsuario(form.username);
+    if (u.error) { setError(u.error); return; }
+    const c = validarCorreo(form.email);
+    if (c.error) { setError(c.error); return; }
+    const p = validarClave(form.password);
+    if (p.error) { setError(p.error); return; }
     if (form.password !== form.confirmar_password) {
       setError('Las contraseñas no coinciden.');
-      return;
-    }
-    // Misma política que valida el backend
-    if (form.password.length < 10 || !/[a-z]/.test(form.password) || !/[A-Z]/.test(form.password) || !/\d/.test(form.password)) {
-      setError('La contraseña debe tener al menos 10 caracteres e incluir mayúsculas, minúsculas y números.');
       return;
     }
 
     setCargando(true);
     try {
       await api.post('/setup/init', {
-        username: form.username.trim(),
-        email: form.email.trim(),
+        username: u.valor,
+        email: c.valor,
         password: form.password,
-        nombre_empresa: form.nombre_empresa.trim() || 'Mi Empresa'
+        nombre_empresa: form.nombre_empresa.trim() || 'Mi Empresa',
       });
       setPaso(3);
     } catch (err) {
-      const detail = err.response?.data?.detail;
-      // Los errores 422 de validación llegan como lista: se muestran como texto legible
-      const msg = Array.isArray(detail)
-        ? detail.map(d => (d.msg || '').replace(/^Value error, /, '')).join(' ')
-        : (detail || 'Error al inicializar el sistema.');
-      setError(msg);
+      setError(mensajeDeError(err, 'Error al inicializar el sistema.'));
     } finally {
       setCargando(false);
     }

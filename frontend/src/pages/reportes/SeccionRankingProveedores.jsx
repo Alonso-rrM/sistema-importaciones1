@@ -3,7 +3,7 @@
  * Volumen facturado por proveedor (USD + PEN + equiv. USD), monto pagado, % avance y deuda pendiente.
  */
 import { useState } from 'react';
-import { Building2, Download, RefreshCw, Search } from 'lucide-react';
+import { Building2, Download, RefreshCw, Search, X } from 'lucide-react';
 
 const fmtUsd = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtPen = (n) => `S/ ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -15,7 +15,7 @@ export default function SeccionRankingProveedores({ data, loading, isExportando,
     total_facturado_equiv_usd: 0,
     total_pendiente_equiv_usd: 0,
   };
-  const proveedores = data?.proveedores || [];
+  const proveedores = (data?.proveedores || []).map((p, idx) => ({ ...p, _ranking: idx + 1 }));
   const q = busqueda.trim().toLowerCase();
   const filtrados = q
     ? proveedores.filter((p) =>
@@ -76,9 +76,19 @@ export default function SeccionRankingProveedores({ data, loading, isExportando,
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
               placeholder="Buscar proveedor por nombre o RUC..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500"
+              className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500"
             />
             <Search size={13} className="absolute left-2.5 top-2 text-slate-400" />
+            {busqueda && (
+              <button
+                type="button"
+                onClick={() => setBusqueda('')}
+                className="absolute right-2 top-1.5 text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Limpiar búsqueda"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
           <span className="text-[11px] font-mono text-slate-400">
             {loading ? 'Calculando...' : `${filtrados.length} de ${proveedores.length} proveedores`}
@@ -106,9 +116,9 @@ export default function SeccionRankingProveedores({ data, loading, isExportando,
                   </td>
                 </tr>
               ) : (
-                filtrados.map((p, idx) => (
-                  <tr key={p.id_proveedor ?? `sin-${idx}`} className="hover:bg-slate-800/40">
-                    <td className="px-3 py-2.5 font-mono text-slate-500 font-bold">{idx + 1}</td>
+                filtrados.map((p) => (
+                  <tr key={p.id_proveedor ?? `sin-${p._ranking}`} className="hover:bg-slate-800/40">
+                    <td className="px-3 py-2.5 font-mono text-slate-500 font-bold">{p._ranking}</td>
                     <td className="px-3 py-2.5">
                       <div className="font-semibold text-white">{p.nombre}</div>
                       <div className="text-[10px] font-mono text-slate-400">

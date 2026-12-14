@@ -8,14 +8,15 @@ import { KeyRound, Search, UserCog, UserPlus } from 'lucide-react';
 import api from '../services/api';
 import useConsulta from '../hooks/useConsulta';
 import { obtenerUsuario } from '../utils/session';
+import { formatearFechaLocal } from '../utils/fechas';
 import { validarClave, validarCorreo } from '../utils/validaciones';
 import { mensajeDeError, useInteraccion } from '../context/interaccion';
 import ModalNuevoUsuario from './usuarios/ModalNuevoUsuario';
 
-const consultarUsuarios = () => api.get('/usuarios/').then((r) => r.data || []);
-const consultarRoles = () => api.get('/usuarios/roles').then((r) => r.data || []);
+const consultarUsuarios = (signal) => api.get('/usuarios/', { signal }).then((r) => r.data || []);
+const consultarRoles = (signal) => api.get('/usuarios/roles', { signal }).then((r) => r.data || []);
 
-const fecha = (valor) => (valor ? new Date(valor).toLocaleDateString('es-PE') : '—');
+const fecha = (valor) => (valor ? formatearFechaLocal(valor) : '—');
 
 export default function Usuarios() {
   const { avisar, confirmar, pedirDatos } = useInteraccion();
@@ -23,6 +24,7 @@ export default function Usuarios() {
   const [busqueda, setBusqueda] = useState('');
   const [verInactivos, setVerInactivos] = useState(false);
   const [creando, setCreando] = useState(false);
+  const [procesandoId, setProcesandoId] = useState(null);
 
   const alFallar = useCallback((error) => avisar(mensajeDeError(error, 'No se pudo cargar la lista de usuarios.'), 'error'), [avisar]);
   const { datos: usuarios, cargando, recargar } = useConsulta(consultarUsuarios, { inicial: [], alFallar });
@@ -36,13 +38,17 @@ export default function Usuarios() {
   }, [usuarios, busqueda, verInactivos]);
 
   const modificar = async (usuario, cambios, exito) => {
+    if (procesandoId !== null) return;
+    setProcesandoId(usuario.id_usuario);
     try {
       await api.put(`/usuarios/${usuario.id_usuario}`, cambios);
       avisar(exito, 'exito');
+      await recargarUsuarios();
     } catch (error) {
       avisar(mensajeDeError(error, 'No se pudo modificar el usuario.'), 'error');
+    } finally {
+      setProcesandoId(null);
     }
-    await recargarUsuarios();
   };
 
   const cambiarRol = async (usuario, idRol) => {
@@ -94,13 +100,16 @@ export default function Usuarios() {
       avisar('Las contraseñas no coinciden.', 'advertencia');
       return;
     }
+    setProcesandoId(usuario.id_usuario);
     try {
       const { data } = await api.put(`/usuarios/${usuario.id_usuario}/clave`, { password: datos.clave });
       avisar(`✅ ${data.mensaje}`, 'exito');
+      await recargarUsuarios();
     } catch (error) {
       avisar(mensajeDeError(error, 'No se pudo restablecer la contraseña.'), 'error');
+    } finally {
+      setProcesandoId(null);
     }
-    await recargarUsuarios();
   };
 
   return (
@@ -161,7 +170,7 @@ export default function Usuarios() {
                     </button>
                   </td>
                   <td className="py-2.5 pr-3">
-                    <select value={u.id_rol} onChange={(e) => cambiarRol(u, Number(e.target.value))} disabled={esPropio}
+                    <select value={u.id_rol} onChange={(e) => cambiarRol(u, Number(e.target.value))} disabled={esPropio || procesandoId === u.id_usuario}
                       aria-label={`Rol de ${u.username}`} title={esPropio ? 'No puede cambiar su propio rol' : 'Cambiar rol'}
                       className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 disabled:opacity-60">
                       {roles.map((r) => <option key={r.id_rol} value={r.id_rol}>{r.nombre}</option>)}
@@ -176,13 +185,13 @@ export default function Usuarios() {
                   <td className="py-2.5 pr-3 text-slate-400">{fecha(u.created_at)}</td>
                   <td className="py-2.5 pr-3 text-slate-400">{fecha(u.clave_cambiada_en)}</td>
                   <td className="py-2.5 text-right whitespace-nowrap">
-                    <button type="button" onClick={() => restablecerClave(u)}
-                      className="px-2 py-1 mr-1.5 rounded border border-amber-600/40 text-amber-300 hover:bg-amber-600/20 inline-flex items-center gap-1">
+                    <button type="button" disabled={procesandoId === u.id_usuario} onClick={() => restablecerClave(u)}
+                      className="px-2 py-1 mr-1.5 rounded border border-amber-600/40 text-amber-300 hover:bg-amber-600/20 disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer">
                       <KeyRound size={12} /> Restablecer contraseña
                     </button>
                     {!esPropio && (
-                      <button type="button" onClick={() => cambiarEstado(u)}
-                        className={`px-2 py-1 rounded border ${u.is_active
+                      <button type="button" disabled={procesandoId === u.id_usuario} onClick={() => cambiarEstado(u)}
+                        className={`px-2 py-1 rounded border disabled:opacity-50 cursor-pointer ${u.is_active
                           ? 'border-rose-600/40 text-rose-300 hover:bg-rose-600/20' : 'border-emerald-600/40 text-emerald-300 hover:bg-emerald-600/20'}`}>
                         {u.is_active ? 'Desactivar' : 'Activar'}
                       </button>
@@ -191,6 +200,9 @@ export default function Usuarios() {
                 </tr>
               );
             })}
+            {cargando && visibles.length === 0 && (
+              <tr><td colSpan={7} className="py-8 text-center text-slate-400">Cargando usuarios...</td></tr>
+            )}
             {!cargando && visibles.length === 0 && (
               <tr><td colSpan={7} className="py-8 text-center text-slate-500">No hay usuarios con ese criterio.</td></tr>
             )}

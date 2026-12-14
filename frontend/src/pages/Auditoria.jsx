@@ -1,48 +1,44 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import api from '../services/api';
 import { ShieldCheck, Package, FileText, Banknote, Scale, Eye, History, Landmark } from 'lucide-react';
 import BitacoraCambios from '../components/BitacoraCambios';
+import ModalBase from '../components/ModalBase';
+import useConsulta from '../hooks/useConsulta';
+import { avisoDeCarga, useInteraccion } from '../context/interaccion';
+import { formatearFechaHoraLocal } from '../utils/fechas';
 
 const Auditoria = () => {
-  const [registros, setRegistros] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const { avisar } = useInteraccion();
   const [modalData, setModalData] = useState(null);
-  const [activeTab, setActiveTab] = useState("bitacora");
+  const [activeTab, setActiveTab] = useState('bitacora');
   const [conteoBitacora, setConteoBitacora] = useState(0);
 
   const tabs = [
-    { id: "bitacora", label: "Bitácora de Cambios", icon: History },
-    { id: "maestros", label: "Maestros (Contenedores)", icon: Package },
-    { id: "dams", label: "Declaraciones (DAMs)", icon: FileText },
-    { id: "gastos", label: "Gastos Logísticos", icon: Banknote },
-    { id: "pagos", label: "Liquidación de Pagos", icon: Scale },
-    { id: "vouchers", label: "Vouchers", icon: Landmark }
+    { id: 'bitacora', label: 'Bitácora de Cambios', icon: History },
+    { id: 'maestros', label: 'Maestros (Contenedores)', icon: Package },
+    { id: 'dams', label: 'Declaraciones (DAMs)', icon: FileText },
+    { id: 'gastos', label: 'Gastos Logísticos', icon: Banknote },
+    { id: 'pagos', label: 'Liquidación de Pagos', icon: Scale },
+    { id: 'vouchers', label: 'Vouchers', icon: Landmark },
   ];
 
-  useEffect(() => {
-    if (activeTab === "bitacora") return; // La bitácora tiene su propio componente con filtros
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        const response = await api.get(`/auditoria/${activeTab}/`);
-        setRegistros(response.data || []);
-      } catch (error) {
-        console.error("Error al obtener los datos de auditoría:", error);
-        setRegistros([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchData();
-  }, [activeTab]);
+  const consultarTab = useCallback(
+    (signal) => api.get(`/auditoria/${activeTab}/`, { signal }).then((res) => res.data || []),
+    [activeTab],
+  );
+  const { datos: registros, cargando: loading } = useConsulta(
+    activeTab !== 'bitacora' ? consultarTab : null,
+    { inicial: [], alFallar: avisoDeCarga(avisar, 'los registros de auditoría') },
+  );
 
   const formatValue = (val) => {
-    if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(val)) {
-      const utcDate = val.endsWith("Z") ? val : val + "Z";
-      return new Date(utcDate).toLocaleString("es-PE");
+    if (val === null || val === undefined) return 'N/A';
+    if (typeof val === 'boolean') return val ? 'Sí' : 'No';
+    if (typeof val === 'object') return JSON.stringify(val);
+    if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}[T ]/.test(val)) {
+      return formatearFechaHoraLocal(val);
     }
-    return val;
+    return String(val);
   };
 
   return (
@@ -77,7 +73,7 @@ const Auditoria = () => {
       <div className="flex-1 flex flex-col p-5 space-y-4 min-h-0 overflow-hidden">
         
         {/* PESTAÑAS MODERNAS */}
-        <div className="flex items-center gap-2 p-1.5 bg-slate-900/80 border border-slate-800 rounded-xl shrink-0">
+        <div className="flex flex-wrap items-center gap-2 p-1.5 bg-slate-900/80 border border-slate-800 rounded-xl shrink-0">
           {tabs.map((tab) => {
             const IconComponent = tab.icon;
             return (
@@ -173,9 +169,15 @@ const Auditoria = () => {
       </div>
 
       {/* MODAL DE DETALLE FORENSE */}
-      {modalData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn" onClick={() => setModalData(null)}>
-          <div className="bg-slate-900 border border-slate-800 rounded-xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-hidden flex flex-col text-slate-100" onClick={e => e.stopPropagation()}>
+      <ModalBase
+        abierto={Boolean(modalData)}
+        onCerrar={() => setModalData(null)}
+        maxWidth="max-w-2xl"
+        className="max-h-[85vh] flex flex-col"
+        etiquetaAria="Detalle de pista forense"
+      >
+        {modalData && (
+          <>
             <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950">
               <div className="flex items-center gap-2.5">
                 <ShieldCheck size={18} className="text-teal-400 shrink-0" />
@@ -183,7 +185,7 @@ const Auditoria = () => {
                   Pista Forense #{modalData.id_eliminacion} · {activeTab.toUpperCase()}
                 </h3>
               </div>
-              <button onClick={() => setModalData(null)} className="text-slate-400 hover:text-white text-xs">✕</button>
+              <button type="button" onClick={() => setModalData(null)} className="text-slate-400 hover:text-white text-xs cursor-pointer">✕</button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
@@ -199,7 +201,7 @@ const Auditoria = () => {
                     {Object.entries(modalData.detalles_legibles).map(([key, value]) => (
                       <div key={key} className="bg-slate-950/80 border border-slate-800 p-2.5 rounded-lg">
                         <span className="text-[10px] uppercase text-slate-500 font-bold block">{key}</span>
-                        <span className="font-semibold text-slate-200">{String(value)}</span>
+                        <span className="font-semibold text-slate-200 break-words">{formatValue(value)}</span>
                       </div>
                     ))}
                   </div>
@@ -210,12 +212,12 @@ const Auditoria = () => {
                 <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Metadatos del Objeto Eliminado</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   {Object.entries(modalData).map(([key, value]) => {
-                    if (key === "detalles_legibles" || key.startsWith("id_") || key === "usuario_id" || key === "motivo_eliminacion") return null;
+                    if (key === 'detalles_legibles' || key.startsWith('id_') || key === 'usuario_id' || key === 'motivo_eliminacion') return null;
                     return (
                       <div key={key} className="bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-lg">
-                        <span className="text-[10px] uppercase text-slate-500 font-bold block">{key.replace(/_/g, " ")}</span>
-                        <span className="font-mono text-slate-300 text-xs">
-                          {value !== null && value !== undefined ? (typeof value === "boolean" ? (value ? "Sí" : "No") : formatValue(value)) : "N/A"}
+                        <span className="text-[10px] uppercase text-slate-500 font-bold block">{key.replace(/_/g, ' ')}</span>
+                        <span className="font-mono text-slate-300 text-xs break-words">
+                          {formatValue(value)}
                         </span>
                       </div>
                     );
@@ -226,15 +228,16 @@ const Auditoria = () => {
 
             <div className="px-6 py-3 bg-slate-950 border-t border-slate-800 flex justify-end">
               <button
+                type="button"
                 onClick={() => setModalData(null)}
                 className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
               >
                 Cerrar Pista
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalBase>
 
     </div>
   );

@@ -7,8 +7,12 @@ import { useCallback, useState } from 'react';
 import { BarChart3, Building2, LayoutDashboard, RefreshCw, TrendingUp } from 'lucide-react';
 import api from '../services/api';
 import { descargarExcel } from '../utils/exportUtils';
+import { fechaLocalISO } from '../utils/fechas';
 import { mensajeDeError, useInteraccion } from '../context/interaccion';
 import useConsulta from '../hooks/useConsulta';
+import useDebounce from '../hooks/useDebounce';
+import { useImportadores } from '../hooks/useCatalogosCompartidos';
+import InputNumero from '../components/InputNumero';
 import CockpitEjecutivo from './reportes/CockpitEjecutivo';
 import PanelAlertasOperativas from './reportes/PanelAlertasOperativas';
 import BibliotecaReportes from './reportes/BibliotecaReportes';
@@ -21,17 +25,15 @@ const VISTA = Object.freeze({
   PROVEEDORES: 'PROVEEDORES',
 });
 
-/** Fechas de inicio y fin del rango elegido (null = sin límite). */
+/** Fechas de inicio y fin del rango elegido en hora local (null = sin límite). */
 function fechasDelRango(rango) {
   const hoy = new Date();
-  const iso = (d) => d.toISOString().slice(0, 10);
-  if (rango === 'MES') return { fecha_inicio: iso(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), fecha_fin: iso(hoy) };
+  if (rango === 'MES') return { fecha_inicio: fechaLocalISO(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), fecha_fin: fechaLocalISO(hoy) };
   if (rango === 'TRIMESTRE') {
-    const hace90 = new Date();
-    hace90.setDate(hace90.getDate() - 90);
-    return { fecha_inicio: iso(hace90), fecha_fin: iso(hoy) };
+    const hace90 = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 90);
+    return { fecha_inicio: fechaLocalISO(hace90), fecha_fin: fechaLocalISO(hoy) };
   }
-  if (rango === 'ANIO') return { fecha_inicio: iso(new Date(hoy.getFullYear(), 0, 1)), fecha_fin: iso(hoy) };
+  if (rango === 'ANIO') return { fecha_inicio: fechaLocalISO(new Date(hoy.getFullYear(), 0, 1)), fecha_fin: fechaLocalISO(hoy) };
   return { fecha_inicio: null, fecha_fin: null };
 }
 
@@ -53,24 +55,24 @@ const Reportes = () => {
   const [rangoTemporal, setRangoTemporal] = useState('TODOS');
   const [importadorFiltro, setImportadorFiltro] = useState('');
   const [tcRef, setTcRef] = useState('3.800');
+  const tcRefDebounced = useDebounce(tcRef, 400);
   const [isExportandoSabana, setIsExportandoSabana] = useState(false);
   const [isExportandoOperativos, setIsExportandoOperativos] = useState(false);
   const [isExportandoProveedores, setIsExportandoProveedores] = useState(false);
 
-  const avisarFallo = (err) => avisar(`Error al cargar analítica: ${mensajeDeError(err)}`, 'error');
+  const avisarFallo = useCallback((err) => avisar(`Error al cargar analítica: ${mensajeDeError(err)}`, 'error'), [avisar]);
 
-  const consultarImportadores = useCallback(
-    () => api.get('/importadores/').then((res) => res.data?.data || res.data || []),
-    [],
-  );
-  const { datos: opcionesImportadores } = useConsulta(consultarImportadores, { inicial: [] });
+  const { datos: opcionesImportadores } = useImportadores();
 
   const consultarCockpit = useCallback(
-    (signal) => api.get('/reportes/analytics-cockpit', { params: parametrosReporte(rangoTemporal, importadorFiltro, tcRef), signal })
+    (signal) => api.get('/reportes/analytics-cockpit', { params: parametrosReporte(rangoTemporal, importadorFiltro, tcRefDebounced), signal })
       .then((res) => res.data),
-    [rangoTemporal, importadorFiltro, tcRef],
+    [rangoTemporal, importadorFiltro, tcRefDebounced],
   );
-  const { datos: data, cargando: loading, recargar: recargarCockpit } = useConsulta(consultarCockpit, { alFallar: avisarFallo });
+  const { datos: data, cargando: loading, recargar: recargarCockpit } = useConsulta(
+    vistaActiva === VISTA.RESUMEN ? consultarCockpit : null,
+    { alFallar: avisarFallo },
+  );
 
   const consultarAlertas = useCallback(
     (signal) => api.get('/reportes/alertas-operativas', { params: importadorFiltro ? { id_importador: importadorFiltro } : {}, signal })
@@ -82,9 +84,9 @@ const Reportes = () => {
   });
 
   const consultarOperativos = useCallback(
-    (signal) => api.get('/reportes/gastos-operativos', { params: parametrosReporte(rangoTemporal, importadorFiltro, tcRef), signal })
+    (signal) => api.get('/reportes/gastos-operativos', { params: parametrosReporte(rangoTemporal, importadorFiltro, tcRefDebounced), signal })
       .then((res) => res.data),
-    [rangoTemporal, importadorFiltro, tcRef],
+    [rangoTemporal, importadorFiltro, tcRefDebounced],
   );
   const { datos: datosOperativos, cargando: cargandoOperativos, recargar: recargarOperativos } = useConsulta(
     vistaActiva === VISTA.OPERATIVOS ? consultarOperativos : null,
@@ -92,9 +94,9 @@ const Reportes = () => {
   );
 
   const consultarProveedores = useCallback(
-    (signal) => api.get('/reportes/ranking-proveedores', { params: parametrosReporte(rangoTemporal, importadorFiltro, tcRef), signal })
+    (signal) => api.get('/reportes/ranking-proveedores', { params: parametrosReporte(rangoTemporal, importadorFiltro, tcRefDebounced), signal })
       .then((res) => res.data),
-    [rangoTemporal, importadorFiltro, tcRef],
+    [rangoTemporal, importadorFiltro, tcRefDebounced],
   );
   const { datos: datosProveedores, cargando: cargandoProveedores, recargar: recargarProveedores } = useConsulta(
     vistaActiva === VISTA.PROVEEDORES ? consultarProveedores : null,
@@ -209,9 +211,9 @@ const Reportes = () => {
 
           <div className="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs">
             <span className="text-slate-400 text-[10px]">T.C:</span>
-            <input
-              type="number"
+            <InputNumero
               step="0.001"
+              min="0.001"
               value={tcRef}
               onChange={(e) => setTcRef(e.target.value)}
               className="w-16 bg-slate-950 border border-slate-700 rounded px-1 text-center text-xs text-white font-mono"

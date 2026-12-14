@@ -36,7 +36,7 @@ const Pagos = () => {
   } = useTipoCambioDelDia();
   const historial = useHistorialPagos(activeTab === PESTANA.HISTORIAL);
 
-  const consultarBancos = useCallback(() => api.get('/bancos/').then((r) => r.data?.data || r.data || []), []);
+  const consultarBancos = useCallback((signal) => api.get('/bancos/', { signal }).then((r) => r.data?.data || r.data || []), []);
   const { datos: bancos } = useConsulta(consultarBancos, {
     inicial: [], alFallar: (error) => avisoDeCarga(avisar, 'los bancos')(error),
   });
@@ -87,21 +87,47 @@ const Pagos = () => {
   const quitarDeLote = (idGasto) => setSeleccionLote((prev) => prev.filter((g) => g.id_gasto !== idGasto));
   const limpiarLote = () => setSeleccionLote([]);
 
-  const recargarGastos = () => recargar().catch((error) => avisoDeCarga(avisar, 'las obligaciones')(error));
+  const recargarGastos = async (idGastoPagado = null) => {
+    try {
+      const nuevaPagina = await recargar();
+      const listaNueva = nuevaPagina?.data || [];
+      if (idGastoPagado && seleccion.gasto?.id_gasto === idGastoPagado) {
+        const actualizado = listaNueva.find((g) => g.id_gasto === idGastoPagado);
+        if (actualizado) {
+          setSeleccion((s) => ({ gasto: actualizado, vez: s.vez }));
+        } else {
+          // El gasto salió de la bandeja activa (p. ej. quedó 100% PAGADO): obtener su versión real para no congelar el estado anterior
+          try {
+            const res = await api.get('/gastos/', { params: { id_gasto: idGastoPagado, limit: 1 } });
+            const fresco = res.data?.data?.[0] || null;
+            setSeleccion((s) => ({ gasto: fresco, vez: s.vez + 1 }));
+          } catch {
+            setSeleccion((s) => ({ gasto: null, vez: s.vez + 1 }));
+          }
+        }
+      }
+    } catch (error) {
+      avisoDeCarga(avisar, 'las obligaciones')(error);
+    }
+  };
 
-  // ?gasto_id=... en la URL: abre esa obligación (por ejemplo, desde el botón "Pagar" de Gastos)
+  // ?gasto_id=... en la URL: busca por ID exacto (funciona incluso con miles de facturas)
   const idGastoEnUrl = new URLSearchParams(location.search).get('gasto_id');
   useEffect(() => {
     if (!idGastoEnUrl) return undefined;
-    let vigente = true;
-    api.get('/gastos/', { params: { search: String(idGastoEnUrl) } })
+    const idNum = Number(idGastoEnUrl);
+    if (!Number.isInteger(idNum) || idNum <= 0) return undefined;
+    const controlador = new AbortController();
+    api.get('/gastos/', { params: { id_gasto: idNum, limit: 1 }, signal: controlador.signal })
       .then((res) => {
-        const encontrado = (res.data?.data || []).find((g) => String(g.id_gasto) === String(idGastoEnUrl));
-        if (vigente && encontrado) setSeleccion((s) => ({ gasto: encontrado, vez: s.vez + 1 }));
+        const encontrado = res.data?.data?.[0] || null;
+        if (encontrado) setSeleccion((s) => ({ gasto: encontrado, vez: s.vez + 1 }));
       })
-      .catch((error) => console.error('Error al auto-seleccionar gasto:', error));
-    return () => { vigente = false; };
-  }, [idGastoEnUrl]);
+      .catch((error) => {
+        if (error?.code !== 'ERR_CANCELED') avisoDeCarga(avisar, `el gasto #${idNum}`)(error);
+      });
+    return () => controlador.abort();
+  }, [idGastoEnUrl, avisar]);
 
   return (
     <div className="flex-1 flex flex-col h-full bg-slate-950 text-slate-100 overflow-hidden font-sans">
@@ -175,7 +201,9 @@ const Pagos = () => {
         </div>
       )}
 
-      {activeTab === PESTANA.HISTORIAL && <HistorialPagos historial={historial} onPagoAnulado={recargarGastos} />}
+      {activeTab === PESTANA.HISTORIAL && (
+        <HistorialPagos historial={historial} onPagoAnulado={() => recargarGastos()} esUsuarioOperaciones={esUsuarioOperaciones} />
+      )}
     </div>
   );
 };

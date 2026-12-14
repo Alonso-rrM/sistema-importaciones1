@@ -5,8 +5,12 @@ import { ESTADO_PAGO, MONEDA, ROL, TIPO_ENTIDAD_ADJUNTO } from '../../constants'
 import SeccionAdjuntos from '../../components/SeccionAdjuntos';
 import { obtenerRol } from '../../utils/session';
 
-export default function DetalleGasto({ gasto: selectedGasto, onNuevo, onEditar, onEliminar, onReversarPago }) {
+export default function DetalleGasto({
+  gasto: selectedGasto, puedeCrearOEliminar = true, puedeEditar = true, onNuevo, onEditar, onEliminar, onReversarPago,
+}) {
   const navigate = useNavigate();
+  const rol = obtenerRol();
+  const puedePagarOReversar = [ROL.SUPERADMIN, ROL.FINANZAS].includes(rol);
   return (
     <section className="lg:col-span-7 flex flex-col bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl min-h-0">
       {!selectedGasto ? (
@@ -18,12 +22,14 @@ export default function DetalleGasto({ gasto: selectedGasto, onNuevo, onEditar, 
           <p className="text-xs text-slate-500 max-w-sm mt-1.5">
             Seleccione un gasto de la bandeja izquierda para auditar sus importes, comprobantes y amortizaciones.
           </p>
-          <button
-            onClick={onNuevo}
-            className="mt-4 px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-teal-600/20"
-          >
-            + Registrar Nuevo Gasto
-          </button>
+          {puedeCrearOEliminar && (
+            <button
+              onClick={onNuevo}
+              className="mt-4 px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-teal-600/20 cursor-pointer"
+            >
+              + Registrar Nuevo Gasto
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-5 space-y-5">
@@ -48,27 +54,33 @@ export default function DetalleGasto({ gasto: selectedGasto, onNuevo, onEditar, 
 
               {/* BARRA DE ACCIONES PARA EL REGISTRO SELECCIONADO */}
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => onEditar(selectedGasto)}
-                  className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
-                >
-                  <Pencil size={13} className="inline-block shrink-0" />
-                  <span>Modificar</span>
-                </button>
-                <button
-                  onClick={() => onEliminar(selectedGasto)}
-                  className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
-                >
-                  <Trash2 size={13} className="inline-block shrink-0" />
-                  <span>Eliminar</span>
-                </button>
-                <button
-                  onClick={() => navigate(`/app/pagos?gasto_id=${selectedGasto.id_gasto}`)}
-                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-purple-600/20 flex items-center gap-1.5"
-                >
-                  <CreditCard size={13} className="inline-block shrink-0" />
-                  <span>Pagar</span>
-                </button>
+                {puedeEditar && (
+                  <button
+                    onClick={() => onEditar(selectedGasto)}
+                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Pencil size={13} className="inline-block shrink-0" />
+                    <span>Modificar</span>
+                  </button>
+                )}
+                {puedeCrearOEliminar && (
+                  <button
+                    onClick={() => onEliminar(selectedGasto)}
+                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 size={13} className="inline-block shrink-0" />
+                    <span>Eliminar</span>
+                  </button>
+                )}
+                {puedePagarOReversar && selectedGasto.estado_pago !== ESTADO_PAGO.PAGADO && (
+                  <button
+                    onClick={() => navigate(`/app/pagos?gasto_id=${selectedGasto.id_gasto}`)}
+                    className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-purple-600/20 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <CreditCard size={13} className="inline-block shrink-0" />
+                    <span>Pagar</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -261,15 +273,21 @@ export default function DetalleGasto({ gasto: selectedGasto, onNuevo, onEditar, 
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => onReversarPago(pago)}
-                        className="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
-                        title="Anular y reversar este pago"
-                      >
-                        <span>🗑️</span>
-                        <span>Reversar</span>
-                      </button>
+                      {puedePagarOReversar && (
+                        <button
+                          type="button"
+                          onClick={() => onReversarPago({
+                            ...pago,
+                            id_gasto: selectedGasto.id_gasto,
+                            gasto_documento: selectedGasto.numero_documento || `Gasto #${selectedGasto.id_gasto}`,
+                          })}
+                          className="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                          title="Anular y reversar este pago"
+                        >
+                          <span>🗑️</span>
+                          <span>Reversar</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
