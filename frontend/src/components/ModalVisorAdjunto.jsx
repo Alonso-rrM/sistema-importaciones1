@@ -57,7 +57,8 @@ export default function ModalVisorAdjunto({ adjunto, onCerrar }) {
     <ModalBase
       abierto={Boolean(adjunto)}
       onCerrar={onCerrar}
-      className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-5xl h-[88vh] flex flex-col overflow-hidden"
+      maxWidth="max-w-[95vw]"
+      className="border-slate-700 rounded-2xl h-[92vh] flex flex-col"
     >
       {/* CABECERA */}
       <div className="px-4 py-3 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between gap-3 shrink-0">

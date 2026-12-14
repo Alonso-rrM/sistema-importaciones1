@@ -48,7 +48,8 @@ export default function ModalAdjuntosGasto({ gasto, onCerrar }) {
     <ModalBase
       abierto={Boolean(gasto)}
       onCerrar={onCerrar}
-      className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
+      maxWidth="max-w-3xl"
+      className="border-slate-700 rounded-2xl max-h-[88vh] flex flex-col"
     >
       <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -101,7 +102,7 @@ export default function ModalAdjuntosGasto({ gasto, onCerrar }) {
             entidadTipo={TIPO_ENTIDAD_ADJUNTO.VOUCHER}
             entidadId={v.voucher_id}
             puedeEditar={false}
-            titulo={`Constancia Bancaria de Pago · Voucher #${v.voucher_id}${v.banco_nombre ? ` (${v.banco_nombre} · Op. ${v.numero_operacion || 'S/N'})` : ''}`}
+            titulo={`Constancia Bancaria de Tesorería (Solo lectura) · Voucher #${v.voucher_id}${v.banco_nombre ? ` (${v.banco_nombre} · Op. ${v.numero_operacion || 'S/N'})` : ''}`}
             mensajeVacio="Tesorería aún no ha adjuntado el PDF o foto de este voucher bancario."
           />
         ))}
