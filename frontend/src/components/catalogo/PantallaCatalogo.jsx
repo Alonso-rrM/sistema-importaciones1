@@ -6,7 +6,8 @@
  * (ver pages/catalogos/definiciones.jsx). La lógica está en useCatalogo.js.
  */
 import { Search } from 'lucide-react';
-import { ESTADO_REGISTRO } from '../../constants';
+import { CATEGORIA_PROVEEDOR, ESTADO_REGISTRO, ROL } from '../../constants';
+import { obtenerRol } from '../../utils/session';
 import useCatalogo, { FILTRO_TODOS, MODO, nombreDe } from './useCatalogo';
 import CampoRuc from './CampoRuc';
 import useConsultaRuc from './useConsultaRuc';
@@ -52,7 +53,7 @@ function Valor({ valor, grande }) {
   );
 }
 
-function Encabezado({ definicion, onNuevo }) {
+function Encabezado({ definicion, onNuevo, soloLectura }) {
   const { Icono, textos } = definicion;
   return (
     <header className="px-6 py-4 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4 shrink-0">
@@ -70,11 +71,13 @@ function Encabezado({ definicion, onNuevo }) {
           <p className="text-xs text-slate-400">{textos.subtitulo}</p>
         </div>
       </div>
-      <button onClick={onNuevo}
-        className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-lg transition-colors shadow-lg shadow-teal-600/20 flex items-center gap-1.5 cursor-pointer">
-        <span>+</span>
-        <span>{nuevo(textos)} {textos.singular}</span>
-      </button>
+      {!soloLectura && (
+        <button onClick={onNuevo}
+          className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-lg transition-colors shadow-lg shadow-teal-600/20 flex items-center gap-1.5 cursor-pointer">
+          <span>+</span>
+          <span>{nuevo(textos)} {textos.singular}</span>
+        </button>
+      )}
     </header>
   );
 }
@@ -115,7 +118,7 @@ function Bandeja({ definicion, c }) {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-800/80 p-2 space-y-1 min-h-0">
+      <div className="flex-1 overflow-y-auto p-2 space-y-1.5 min-h-0">
         {c.filtrados.length === 0 ? (
           <div className="p-8 text-center text-slate-500 text-xs">{textos.sinResultados}</div>
         ) : c.filtrados.map((r) => (
@@ -173,7 +176,8 @@ function CampoFormulario({ campo, c, consultaRuc }) {
 
   let control;
   if (campo.tipo === 'ruc') {
-    control = <CampoRuc campo={campo} valor={valor} onCambio={cambiar} consulta={consultaRuc} />;
+    const esInternacional = c.formulario.categoria === CATEGORIA_PROVEEDOR.INTERNACIONAL;
+    control = <CampoRuc campo={campo} valor={valor} onCambio={cambiar} consulta={consultaRuc} esInternacional={esInternacional} />;
   } else if (campo.tipo === 'multilinea') {
     control = (
       <textarea rows={3} value={valor} onChange={(e) => cambiar(e.target.value)} placeholder={campo.placeholder}
@@ -244,7 +248,7 @@ function Formulario({ definicion, c }) {
   );
 }
 
-function Ficha({ definicion, c }) {
+function Ficha({ definicion, c, soloLectura }) {
   const { campoId, textos, ficha, Icono, PanelDetalle } = definicion;
   const r = c.seleccionado;
 
@@ -258,10 +262,12 @@ function Ficha({ definicion, c }) {
         </div>
         <h3 className="text-base font-bold text-slate-300">Ficha de {textos.singular}</h3>
         <p className="text-xs text-slate-500 max-w-sm mt-1.5">{textos.ayudaSinSeleccion}</p>
-        <button onClick={c.nuevo}
-          className="mt-4 px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-teal-600/20">
-          + Registrar {nuevo(textos)} {textos.singular}
-        </button>
+        {!soloLectura && (
+          <button onClick={c.nuevo}
+            className="mt-4 px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-teal-600/20 cursor-pointer">
+            + Registrar {nuevo(textos)} {textos.singular}
+          </button>
+        )}
       </div>
     );
   }
@@ -277,7 +283,7 @@ function Ficha({ definicion, c }) {
             </h2>
             {c.modo !== MODO.NUEVO && <InsigniaEstado estado={r?.estado_registro} />}
           </div>
-          {c.modo === MODO.DETALLE && <BotonesFicha c={c} inactivo={inactivo} />}
+          {c.modo === MODO.DETALLE && !soloLectura && <BotonesFicha c={c} inactivo={inactivo} />}
         </div>
         {c.modo !== MODO.NUEVO && (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs pt-1 border-t border-slate-800/80">
@@ -314,13 +320,14 @@ function Ficha({ definicion, c }) {
 
 export default function PantallaCatalogo({ definicion }) {
   const c = useCatalogo(definicion);
+  const soloLectura = obtenerRol() === ROL.AUDITOR;
   return (
     <div className="flex-1 flex flex-col h-full bg-slate-950 text-slate-100 overflow-hidden font-sans">
-      <Encabezado definicion={definicion} onNuevo={c.nuevo} />
+      <Encabezado definicion={definicion} onNuevo={c.nuevo} soloLectura={soloLectura} />
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 p-5 min-h-0 overflow-hidden">
         <Bandeja definicion={definicion} c={c} />
         <section className="lg:col-span-7 flex flex-col bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl min-h-0">
-          <Ficha definicion={definicion} c={c} />
+          <Ficha definicion={definicion} c={c} soloLectura={soloLectura} />
         </section>
       </div>
     </div>

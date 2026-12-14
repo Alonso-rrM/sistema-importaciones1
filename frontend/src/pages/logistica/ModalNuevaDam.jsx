@@ -1,6 +1,8 @@
-/** Registro rápido de una DAM para el expediente abierto. Escape cierra el modal. */
-import { useEffect, useEffectEvent, useState } from 'react';
+/** Registro rápido de una DAM para el expediente abierto. */
+import { useState } from 'react';
 import api from '../../services/api';
+import ModalBase from '../../components/ModalBase';
+import InputNumero from '../../components/InputNumero';
 import { CANAL_CONTROL, TIPO_VALOR } from '../../constants';
 import { mensajeDeError, useInteraccion } from '../../context/interaccion';
 import { validarMonto, validarNumeroDam } from '../../utils/validaciones';
@@ -12,16 +14,15 @@ export default function ModalNuevaDam({ expediente, onCerrar, onCreada }) {
   const [dam, setDam] = useState(DAM_VACIA);
   const [guardando, setGuardando] = useState(false);
 
-  const cerrarConEscape = useEffectEvent((e) => { if (e.key === 'Escape') onCerrar(); });
-  useEffect(() => {
-    window.addEventListener('keydown', cerrarConEscape);
-    return () => window.removeEventListener('keydown', cerrarConEscape);
-  }, []);
+  const esGarantizado = expediente.tipo_valor === TIPO_VALOR.GARANTIZADO;
 
   const crear = async (e) => {
     e.preventDefault();
+    if (guardando) return;
     const numero = validarNumeroDam(dam.numero_de_dam);
-    const monto = validarMonto(dam.monto_valor_provisional_usd, { etiqueta: 'El monto garantizado', opcional: true });
+    const monto = esGarantizado
+      ? validarMonto(dam.monto_valor_provisional_usd, { etiqueta: 'El monto garantizado' })
+      : { valor: null, error: null };
     const error = numero.error || monto.error;
     if (error) {
       avisar(error, 'advertencia');
@@ -39,19 +40,24 @@ export default function ModalNuevaDam({ expediente, onCerrar, onCreada }) {
       onCerrar();
       avisar('✅ DAM registrada correctamente.', 'exito');
       onCreada();
-    } catch (error) {
-      avisar(`Error al registrar DAM: ${mensajeDeError(error, 'Error desconocido')}`, 'error');
+    } catch (err) {
+      avisar(`Error al registrar DAM: ${mensajeDeError(err, 'Error desconocido')}`, 'error');
       setGuardando(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95">
-        <div className="bg-teal-950/40 border-b border-teal-800/50 p-4 flex items-center justify-between">
-          <h3 className="text-teal-300 font-bold text-sm flex items-center gap-2"><span>📑</span> Registrar DAM para {expediente.numero_factura}</h3>
-          <button onClick={onCerrar} className="text-slate-400 hover:text-white">✕</button>
-        </div>
+    <ModalBase
+      abierto
+      onCerrar={onCerrar}
+      bloqueado={guardando}
+      maxWidth="max-w-md"
+      etiquetaAria={`Registrar DAM para ${expediente.numero_factura}`}
+    >
+      <div className="bg-teal-950/40 border-b border-teal-800/50 p-4 flex items-center justify-between">
+        <h3 className="text-teal-300 font-bold text-sm flex items-center gap-2"><span>📑</span> Registrar DAM para {expediente.numero_factura}</h3>
+        <button type="button" onClick={onCerrar} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
         <form onSubmit={crear} className="p-5 space-y-3">
           <div>
             <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">N° de DAM *</label>
@@ -88,28 +94,27 @@ export default function ModalNuevaDam({ expediente, onCerrar, onCreada }) {
               </select>
             </div>
           </div>
-          {expediente.tipo_valor === TIPO_VALOR.GARANTIZADO && (
+          {esGarantizado && (
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Monto Garantizado (USD) *</label>
-              <input
-                type="number"
+              <InputNumero
                 step="0.01"
+                min="0"
                 required
                 value={dam.monto_valor_provisional_usd}
-                onChange={e => setDam({ ...dam, monto_valor_provisional_usd: e.target.value })}
+                onChange={(e) => setDam({ ...dam, monto_valor_provisional_usd: e.target.value })}
                 placeholder="0.00"
                 className="w-full bg-slate-950 border border-slate-700 text-emerald-400 font-mono text-xs rounded p-2 focus:border-teal-500 text-right font-bold"
               />
             </div>
           )}
           <div className="pt-3 border-t border-slate-800 flex justify-end gap-2">
-            <button type="button" onClick={onCerrar} className="px-3 py-1.5 text-xs text-slate-400 hover:text-white">Cancelar</button>
-            <button type="submit" disabled={guardando} className="px-4 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded text-xs font-bold shadow-md disabled:opacity-50">
+            <button type="button" onClick={onCerrar} className="px-3 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer">Cancelar</button>
+            <button type="submit" disabled={guardando} className="px-4 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded text-xs font-bold shadow-md disabled:opacity-50 cursor-pointer">
               {guardando ? 'Guardando...' : 'Crear DAM'}
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalBase>
   );
 }

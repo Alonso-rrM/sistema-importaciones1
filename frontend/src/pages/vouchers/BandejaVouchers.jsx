@@ -25,7 +25,7 @@ export default function BandejaVouchers({
             <Search size={14} className="inline-block shrink-0" />
           </span>
           {searchTerm && (
-            <button onClick={() => setSearchTerm('')} className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-white text-xs">✕</button>
+            <button type="button" onClick={() => { setSearchTerm(''); setPage(1); }} className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-white text-xs cursor-pointer" aria-label="Limpiar búsqueda">✕</button>
           )}
         </div>
 
@@ -33,40 +33,40 @@ export default function BandejaVouchers({
           <button
             type="button"
             onClick={() => { setFiltroSaldo(FILTRO_SALDO.CON_SALDO); setPage(1); }}
-            className={`px-3 py-1 rounded-md font-semibold transition-colors ${
+            className={`px-3 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
               filtroSaldo === FILTRO_SALDO.CON_SALDO
                 ? 'bg-teal-600 text-white shadow'
                 : 'bg-slate-800 text-slate-400 hover:text-slate-200'
             }`}
           >
-            Con Saldo
+            Con Saldo{filtroSaldo === FILTRO_SALDO.CON_SALDO ? ` (${totalRegistros})` : ''}
           </button>
           <button
             type="button"
             onClick={() => { setFiltroSaldo(FILTRO_SALDO.TODOS); setPage(1); }}
-            className={`px-3 py-1 rounded-md font-semibold transition-colors ${
+            className={`px-3 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
               filtroSaldo === FILTRO_SALDO.TODOS
                 ? 'bg-teal-600 text-white shadow'
                 : 'bg-slate-800 text-slate-400 hover:text-slate-200'
             }`}
           >
-            Todos ({totalRegistros})
+            Todos{filtroSaldo === FILTRO_SALDO.TODOS ? ` (${totalRegistros})` : ''}
           </button>
           <button
             type="button"
             onClick={() => { setFiltroSaldo(FILTRO_SALDO.AGOTADOS); setPage(1); }}
-            className={`px-3 py-1 rounded-md font-semibold transition-colors ${
+            className={`px-3 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
               filtroSaldo === FILTRO_SALDO.AGOTADOS
                 ? 'bg-teal-600 text-white shadow'
                 : 'bg-slate-800 text-slate-400 hover:text-slate-200'
             }`}
           >
-            Agotados
+            Agotados{filtroSaldo === FILTRO_SALDO.AGOTADOS ? ` (${totalRegistros})` : ''}
           </button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-800/80 p-2 space-y-1 min-h-0">
+      <div className="flex-1 overflow-y-auto p-2 space-y-1.5 min-h-0">
         {isLoading && vouchers.length === 0 ? (
           <div className="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
             <div className="w-6 h-6 border-2 border-teal-500 border-t-transparent rounded-full animate-spin"></div>

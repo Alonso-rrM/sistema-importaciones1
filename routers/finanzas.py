@@ -261,11 +261,15 @@ def listar_gastos(
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     search: Optional[str] = None,
+    id_gasto: Optional[int] = None,
+    id_dam: Optional[int] = None,
+    id_maestro: Optional[int] = None,
     estado_pago: Optional[str] = None,
     moneda: Optional[str] = None,
     tipo_gasto: Optional[str] = None,
     id_concepto: Optional[int] = None,
     id_proveedor: Optional[int] = None,
+    id_importador: Optional[int] = None,
     antiguedad: Optional[TramoAntiguedad] = None,   # solo deudas pendientes, desde la emisión del documento
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(get_current_user)
@@ -280,6 +284,12 @@ def listar_gastos(
     )
 
     filtros = [models.RegistroGasto.estado_registro == EstadoRegistro.ACTIVO]
+    if id_gasto is not None:
+        filtros.append(models.RegistroGasto.id_gasto == id_gasto)
+    if id_dam is not None:
+        filtros.append(models.RegistroGasto.id_dam == id_dam)
+    if id_maestro is not None:
+        filtros.append(models.DetalleDam.id_maestro == id_maestro)
     if estado_pago:
         if "," in estado_pago:
             estados = [e.strip() for e in estado_pago.split(",")]
@@ -299,6 +309,9 @@ def listar_gastos(
     if id_proveedor:
         filtros.append(models.RegistroGasto.id_proveedor == id_proveedor)
 
+    if id_importador:
+        filtros.append(models.MaestroImportacion.id_importador == id_importador)
+
     if antiguedad:
         filtros.append(_filtro_de_antiguedad(antiguedad, date.today()))
 
@@ -310,6 +323,7 @@ def listar_gastos(
             models.RegistroGasto.estado_pago.ilike(termino) |
             models.DetalleDam.numero_de_dam.ilike(termino) |
             models.MaestroImportacion.numero_factura.ilike(termino) |
+            models.MaestroImportacion.n_cont_fisico.ilike(termino) |
             models.CatImportador.nombre.ilike(termino) |
             models.CatProveedor.nombre.ilike(termino) |
             models.CatConceptoPago.nombre.ilike(termino)
@@ -417,6 +431,7 @@ def exportar_gastos_excel(
     tipo_gasto: Optional[str] = None,
     id_concepto: Optional[int] = None,
     id_proveedor: Optional[int] = None,
+    id_importador: Optional[int] = None,
     antiguedad: Optional[TramoAntiguedad] = None,   # solo deudas pendientes, desde la emisión del documento
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(get_current_user)
@@ -451,6 +466,9 @@ def exportar_gastos_excel(
     if id_proveedor:
         filtros.append(models.RegistroGasto.id_proveedor == id_proveedor)
 
+    if id_importador:
+        filtros.append(models.MaestroImportacion.id_importador == id_importador)
+
     if antiguedad:
         filtros.append(_filtro_de_antiguedad(antiguedad, date.today()))
 
@@ -462,6 +480,7 @@ def exportar_gastos_excel(
             models.RegistroGasto.estado_pago.ilike(termino) |
             models.DetalleDam.numero_de_dam.ilike(termino) |
             models.MaestroImportacion.numero_factura.ilike(termino) |
+            models.MaestroImportacion.n_cont_fisico.ilike(termino) |
             models.CatImportador.nombre.ilike(termino) |
             models.CatProveedor.nombre.ilike(termino) |
             models.CatConceptoPago.nombre.ilike(termino)

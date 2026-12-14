@@ -5,7 +5,7 @@ import Paginador from '../../components/Paginador';
 import ModalAnularPago from '../../components/ModalAnularPago';
 import { MONEDA } from '../../constants';
 
-export default function HistorialPagos({ historial: h, onPagoAnulado }) {
+export default function HistorialPagos({ historial: h, onPagoAnulado, esUsuarioOperaciones = false }) {
   const [pagoAAnular, setPagoAAnular] = useState(null);
   return (
     <>
@@ -29,8 +29,9 @@ export default function HistorialPagos({ historial: h, onPagoAnulado }) {
             {h.busqueda && (
               <button
                 type="button"
-                onClick={() => h.setBusqueda('')}
+                onClick={() => { h.setBusqueda(''); h.setPagina(1); }}
                 className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-500 hover:text-slate-300 text-xs cursor-pointer"
+                aria-label="Limpiar búsqueda"
               >
                 ✕
               </button>
@@ -137,15 +138,19 @@ export default function HistorialPagos({ historial: h, onPagoAnulado }) {
                         {pago.tipo_cambio ? parseFloat(pago.tipo_cambio).toFixed(3) : '1.000'}
                       </td>
                       <td className="py-3 px-4 text-center">
-                        <button
-                          type="button"
-                          onClick={() => setPagoAAnular(pago)}
-                          className="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 mx-auto cursor-pointer"
-                          title="Anular y reversar este pago"
-                        >
-                          <span>🗑️</span>
-                          <span>Anular</span>
-                        </button>
+                        {esUsuarioOperaciones ? (
+                          <span className="text-[10px] text-slate-500">Solo consulta</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPagoAAnular(pago)}
+                            className="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 mx-auto cursor-pointer"
+                            title="Anular y reversar este pago"
+                          >
+                            <span>🗑️</span>
+                            <span>Anular</span>
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))

@@ -1,17 +1,19 @@
 import { useState, useRef } from 'react';
 import api from '../services/api';
 import { obtenerRol } from '../utils/session';
+import { mensajeDeError } from '../context/interaccion';
+import { invalidarCatalogo } from '../hooks/useCatalogosCompartidos';
 import { Settings, Upload, ShieldCheck, Landmark, Tags, Users, Briefcase, Building2, Factory, FileSpreadsheet, FolderUp, AlertTriangle } from 'lucide-react';
 import { ROL } from '../constants';
 
 const CATALOGOS = [
   { key: 'roles',        label: 'Roles',        icono: ShieldCheck, cols: 'nombre_rol, descripcion' },
   { key: 'bancos',       label: 'Bancos',        icono: Landmark,    cols: 'nombre_banco' },
-  { key: 'conceptos',    label: 'Conceptos',     icono: Tags,        cols: 'nombre_concepto, descripcion, tipo_gasto' },
-  { key: 'proveedores',  label: 'Proveedores',   icono: Users,       cols: 'nombre, ruc' },
-  { key: 'agentes',      label: 'Agentes',       icono: Briefcase,   cols: 'nombre, ruc' },
+  { key: 'conceptos',    label: 'Conceptos',     icono: Tags,        cols: 'nombre_concepto, descripcion, tipo_gasto, clase_aduanera (opcional)' },
+  { key: 'proveedores',  label: 'Proveedores',   icono: Users,       cols: 'nombre, ruc (opcional), categoria (opcional)' },
+  { key: 'agentes',      label: 'Agentes',       icono: Briefcase,   cols: 'nombre' },
   { key: 'importadores', label: 'Importadores',  icono: Building2,   cols: 'nombre, ruc' },
-  { key: 'almacenes',    label: 'Almacenes',     icono: Factory,     cols: 'nombre' },
+  { key: 'almacenes',    label: 'Almacenes',     icono: Factory,     cols: 'nombre, ubicacion (opcional)' },
 ];
 
 export default function AdminPanel() {
@@ -23,6 +25,7 @@ export default function AdminPanel() {
 
   const [catalogoSeleccionado, setCatalogoSeleccionado] = useState('conceptos');
   const [archivo, setArchivo] = useState(null);
+  const [arrastrando, setArrastrando] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [resultado, setResultado] = useState(null);
 
@@ -36,14 +39,44 @@ export default function AdminPanel() {
 
   const catActual = CATALOGOS.find(c => c.key === catalogoSeleccionado);
 
-  const handleSeleccionarArchivo = (e) => {
-    const f = e.target.files[0];
-    setArchivo(f || null);
+  const aceptarArchivo = (f) => {
+    if (!f) {
+      setArchivo(null);
+      return;
+    }
+    if (!f.name.toLowerCase().endsWith('.xlsx')) {
+      setResultado({ ok: false, mensaje: 'Solo se admiten archivos Excel con extensión .xlsx.' });
+      return;
+    }
+    setArchivo(f);
     setResultado(null);
   };
 
+  const handleSeleccionarArchivo = (e) => {
+    aceptarArchivo(e.target.files?.[0] || null);
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setArrastrando(true);
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setArrastrando(false);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setArrastrando(false);
+    aceptarArchivo(e.dataTransfer?.files?.[0] || null);
+  };
+
   const handleCargar = async () => {
-    if (!archivo) return;
+    if (!archivo || cargando) return;
     setCargando(true);
     setResultado(null);
 
@@ -54,14 +87,14 @@ export default function AdminPanel() {
       const res = await api.post(`/admin/carga-masiva?catalogo=${catalogoSeleccionado}`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
+      invalidarCatalogo(catalogoSeleccionado);
       setResultado({ ok: true, data: res.data });
-    } catch (err) {
-      const msg = err.response?.data?.detail || 'Error al procesar el archivo.';
-      setResultado({ ok: false, mensaje: msg });
-    } finally {
-      setCargando(false);
       setArchivo(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    } catch (err) {
+      setResultado({ ok: false, mensaje: mensajeDeError(err, 'Error al procesar el archivo.') });
+    } finally {
+      setCargando(false);
     }
   };
 
@@ -92,7 +125,7 @@ export default function AdminPanel() {
               <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                 1. Selecciona el catálogo a cargar
               </label>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {CATALOGOS.map(cat => {
                   const IconComp = cat.icono;
                   return (
@@ -135,10 +168,15 @@ export default function AdminPanel() {
               </label>
               <div
                 onClick={() => fileInputRef.current?.click()}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
                 className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-all ${
-                  archivo
-                    ? 'border-teal-600 bg-teal-950/20'
-                    : 'border-slate-700 hover:border-slate-500 bg-slate-800/30'
+                  arrastrando
+                    ? 'border-teal-400 bg-teal-950/35'
+                    : archivo
+                      ? 'border-teal-600 bg-teal-950/20'
+                      : 'border-slate-700 hover:border-slate-500 bg-slate-800/30'
                 }`}
               >
                 <input

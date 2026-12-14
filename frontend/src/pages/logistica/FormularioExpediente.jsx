@@ -1,4 +1,6 @@
 /** Formulario del expediente: identificación, fechas, valores y régimen, actores y destino. */
+import InputNumero from '../../components/InputNumero';
+import InputFecha from '../../components/InputFecha';
 import { STATUS_LLEGADA, TIPO_VALOR } from '../../constants';
 
 export default function FormularioExpediente({
@@ -26,6 +28,7 @@ export default function FormularioExpediente({
               <option value={STATUS_LLEGADA.EN_TRANSITO}>EN TRÁNSITO</option>
               <option value={STATUS_LLEGADA.EN_PUERTO}>EN PUERTO</option>
               <option value={STATUS_LLEGADA.EN_ALMACEN_TEMPORAL}>EN ALMACÉN TEMPORAL</option>
+              <option value={STATUS_LLEGADA.PENDIENTE_DESCARGA}>PENDIENTE DESCARGA</option>
               <option value={STATUS_LLEGADA.RETIRO_PROGRAMADO}>RETIRO PROGRAMADO</option>
               <option value={STATUS_LLEGADA.EN_ALMACEN}>EN ALMACÉN</option>
             </select>
@@ -33,21 +36,39 @@ export default function FormularioExpediente({
         </div>
       </div>
 
-      {/* BLOQUE 2 & 3: Fechas y Actores */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      {/* BLOQUE 2 & 3: Fechas y Valores (en laptops 1366px van apilados para que cada <input type="date"> tenga >= 180px) */}
+      <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
         <div className="bg-slate-800/30 border border-slate-700 rounded-lg p-4 space-y-3">
           <h3 className="text-xs font-bold uppercase tracking-wider text-teal-400 border-b border-slate-700/80 pb-1.5">2. Fechas Operativas</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div><label className="block text-[10px] font-bold text-slate-400 mb-1">F. Embarque</label><input type="date" value={formData.fecha_embarque} onChange={e => handleFormChange('fecha_embarque', e.target.value)} disabled={isReadOnly} className="w-full bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60" /></div>
-            <div><label className="block text-[10px] font-bold text-slate-400 mb-1">F. Arribo</label><input type="date" value={formData.fecha_arribo} onChange={e => handleFormChange('fecha_arribo', e.target.value)} disabled={isReadOnly} className="w-full bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60" /></div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 mb-1">F. Embarque</label>
+              <InputFecha
+                aria-label="Fecha de embarque"
+                value={formData.fecha_embarque}
+                onChange={(valor) => handleFormChange('fecha_embarque', valor)}
+                disabled={isReadOnly}
+                className="bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 mb-1">F. Arribo</label>
+              <InputFecha
+                aria-label="Fecha de arribo"
+                value={formData.fecha_arribo}
+                onChange={(valor) => handleFormChange('fecha_arribo', valor)}
+                disabled={isReadOnly}
+                className="bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60"
+              />
+            </div>
             <div>
               <label className="block text-[10px] font-bold text-slate-400 mb-1">F. Rec. Almacén</label>
-              <input
-                type="date"
+              <InputFecha
+                aria-label="Fecha de recepción en almacén"
                 value={formData.fecha_recepcion_almacen}
-                onChange={e => handleFormChange('fecha_recepcion_almacen', e.target.value)}
+                onChange={(valor) => handleFormChange('fecha_recepcion_almacen', valor)}
                 disabled={isReadOnly || formData.status_llegada !== STATUS_LLEGADA.EN_ALMACEN}
-                className="w-full bg-slate-900 border border-slate-600 focus:border-teal-500 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60"
+                className="bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60"
               />
             </div>
           </div>
@@ -55,8 +76,8 @@ export default function FormularioExpediente({
         <div className="bg-slate-800/30 border border-slate-700 rounded-lg p-4 space-y-3">
           <h3 className="text-xs font-bold uppercase tracking-wider text-teal-400 border-b border-slate-700/80 pb-1.5">3. Valores y Régimen</h3>
           <div className="grid grid-cols-2 gap-3">
-            <div><label className="block text-[10px] font-bold text-slate-400 mb-1">FOB (USD)</label><input type="number" step="0.01" value={formData.fob_usd} onChange={e => handleFormChange('fob_usd', e.target.value)} disabled={isReadOnly} className="w-full bg-slate-900 border border-slate-600 text-slate-100 font-mono text-xs rounded px-2.5 py-2 text-right disabled:opacity-60" /></div>
-            <div><label className="block text-[10px] font-bold text-slate-400 mb-1">Flete (USD)</label><input type="number" step="0.01" value={formData.flete_usd} onChange={e => handleFormChange('flete_usd', e.target.value)} disabled={isReadOnly} className="w-full bg-slate-900 border border-slate-600 text-slate-100 font-mono text-xs rounded px-2.5 py-2 text-right disabled:opacity-60" /></div>
+            <div><label className="block text-[10px] font-bold text-slate-400 mb-1">FOB (USD)</label><InputNumero step="0.01" value={formData.fob_usd} onChange={e => handleFormChange('fob_usd', e.target.value)} disabled={isReadOnly} className="w-full bg-slate-900 border border-slate-600 text-slate-100 font-mono text-xs rounded px-2.5 py-2 text-right disabled:opacity-60" /></div>
+            <div><label className="block text-[10px] font-bold text-slate-400 mb-1">Flete (USD)</label><InputNumero step="0.01" value={formData.flete_usd} onChange={e => handleFormChange('flete_usd', e.target.value)} disabled={isReadOnly} className="w-full bg-slate-900 border border-slate-600 text-slate-100 font-mono text-xs rounded px-2.5 py-2 text-right disabled:opacity-60" /></div>
             <div><label className="block text-[10px] font-bold text-slate-400 mb-1">Tipo Valor</label><select value={formData.tipo_valor} onChange={e => handleFormChange('tipo_valor', e.target.value)} disabled={isReadOnly} className="w-full bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60"><option value={TIPO_VALOR.DEFINITIVO}>DEFINITIVO</option><option value={TIPO_VALOR.GARANTIZADO}>GARANTIZADO</option></select></div>
             <div><label className="block text-[10px] font-bold text-slate-400 mb-1">Venta Sucesiva</label><select value={formData.venta_sucesiva} onChange={e => handleFormChange('venta_sucesiva', e.target.value)} disabled={isReadOnly} className="w-full bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60"><option>NO</option><option>SI</option></select></div>
           </div>

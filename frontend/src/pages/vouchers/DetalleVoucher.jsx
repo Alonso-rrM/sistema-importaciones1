@@ -1,14 +1,15 @@
 /** Panel derecho de Vouchers: cabecera, KPIs financieros, detalle con pagos vinculados o formulario. */
 import { AlertTriangle, Banknote, FileText, Pencil, Plus, Ticket, Trash2 } from 'lucide-react';
-import { MONEDA, ROL, TIPO_ENTIDAD_ADJUNTO } from '../../constants';
+import { MONEDA, TIPO_ENTIDAD_ADJUNTO } from '../../constants';
 import SeccionAdjuntos from '../../components/SeccionAdjuntos';
-import { obtenerRol } from '../../utils/session';
+import { restarMontosExactos } from '../../utils/moneda';
 import FormularioVoucher from './FormularioVoucher';
 import PagosDelVoucher from './PagosDelVoucher';
 
 export default function DetalleVoucher({
   selectedVoucher,
   viewMode,
+  puedeEscribir = false,
   bancoSeleccionadoNombre,
   importadorSeleccionadoNombre,
   voucherTieneUso,
@@ -37,13 +38,15 @@ export default function DetalleVoucher({
           <p className="text-xs text-slate-500 max-w-sm mt-1.5">
             Seleccione un depósito bancario de la bandeja para consultar consumos, saldos o registrar amortizaciones.
           </p>
-          <button
-            onClick={onNuevo}
-            className="mt-4 px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-teal-600/20 flex items-center gap-1.5"
-          >
-            <Plus size={14} className="shrink-0" />
-            <span>Registrar Nuevo Voucher</span>
-          </button>
+          {puedeEscribir && (
+            <button
+              onClick={onNuevo}
+              className="mt-4 px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-teal-600/20 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus size={14} className="shrink-0" />
+              <span>Registrar Nuevo Voucher</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-5 space-y-5">
@@ -65,7 +68,7 @@ export default function DetalleVoucher({
                 )}
               </div>
 
-              {viewMode === 'DETALLE' && (
+              {viewMode === 'DETALLE' && puedeEscribir && (
                 <div className="flex items-center gap-2">
                   <button
                     onClick={onModificar}
@@ -83,7 +86,7 @@ export default function DetalleVoucher({
                   </button>
                   <button
                     onClick={onLiquidar}
-                    className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-purple-600/20 flex items-center gap-1.5"
+                    className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-purple-600/20 flex items-center gap-1.5 cursor-pointer"
                   >
                     <Banknote size={14} className="shrink-0" />
                     <span>Liquidar</span>
@@ -128,7 +131,7 @@ export default function DetalleVoucher({
               <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
                 <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Consumido</span>
                 <div className="mt-1 font-mono font-bold text-sm text-slate-300 tabular-nums">
-                  {selectedVoucher?.moneda === MONEDA.PEN ? 'S/' : '$'} {(parseFloat(selectedVoucher?.monto_total || 0) - parseFloat(selectedVoucher?.saldo_disponible || 0)).toFixed(2)}
+                  {selectedVoucher?.moneda === MONEDA.PEN ? 'S/' : '$'} {restarMontosExactos(selectedVoucher?.monto_total ?? '0', selectedVoucher?.saldo_disponible ?? '0')}
                 </div>
                 <span className="text-[10px] text-slate-500 mt-0.5 block">Liquidado en gastos</span>
               </div>
@@ -179,19 +182,19 @@ export default function DetalleVoucher({
                 <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-lg text-amber-200 text-xs flex items-center gap-3">
                   <AlertTriangle size={16} className="text-amber-400 shrink-0" />
                   <div>
-                    <strong className="text-amber-300">Voucher en uso activo:</strong> Tiene consumidos <strong>{selectedVoucher.moneda} {(parseFloat(selectedVoucher.monto_total) - parseFloat(selectedVoucher.saldo_disponible)).toFixed(2)}</strong>.
+                    <strong className="text-amber-300">Voucher en uso activo:</strong> Tiene consumidos <strong>{selectedVoucher.moneda} {restarMontosExactos(selectedVoucher.monto_total ?? '0', selectedVoucher.saldo_disponible ?? '0')}</strong>.
                     Para eliminar este voucher, primero reverse los pagos vinculados abajo.
                   </div>
                 </div>
               )}
 
-              <PagosDelVoucher key={selectedVoucher.id_voucher} voucher={selectedVoucher} onPagoReversado={onPagoReversado} />
+              <PagosDelVoucher key={selectedVoucher.id_voucher} voucher={selectedVoucher} puedeReversar={puedeEscribir} onPagoReversado={onPagoReversado} />
 
               <SeccionAdjuntos
                 key={`adj-voucher-${selectedVoucher.id_voucher}`}
                 entidadTipo={TIPO_ENTIDAD_ADJUNTO.VOUCHER}
                 entidadId={selectedVoucher.id_voucher}
-                puedeEditar={[ROL.SUPERADMIN, ROL.FINANZAS].includes(obtenerRol())}
+                puedeEditar={puedeEscribir}
                 titulo="Constancia Bancaria Adjunta (PDF / Foto)"
               />
             </div>

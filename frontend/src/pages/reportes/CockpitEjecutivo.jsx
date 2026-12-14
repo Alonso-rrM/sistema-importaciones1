@@ -1,6 +1,8 @@
 /** Tarjetas estratégicas del Cockpit Ejecutivo: Pipeline de carga, Semáforo de tesorería y Estructura por etapa. */
 import { Scale, Ship, Tags, Zap } from 'lucide-react';
 
+const fmt = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 export default function CockpitEjecutivo({ pipeline, semaforoUSD, semaforoPEN, etapas, loading }) {
   const totalEtapasEquiv = (etapas.FIJO_DESPACHO?.total_equiv_usd || 0)
     + (etapas.POST_LEVANTE?.total_equiv_usd || 0)
@@ -97,8 +99,8 @@ export default function CockpitEjecutivo({ pipeline, semaforoUSD, semaforoPEN, e
                   <span className="text-[11px] font-bold text-rose-300">Más de 30 días</span>
                 </div>
                 <div className="text-right font-mono">
-                  <div className="text-rose-400 font-bold">${semaforoUSD.MAS_DE_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-                  <div className="text-[10px] text-slate-400">S/ {semaforoPEN.MAS_DE_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                  <div className="text-rose-400 font-bold">${fmt(semaforoUSD.MAS_DE_30_DIAS)}</div>
+                  <div className="text-[10px] text-slate-400">S/ {fmt(semaforoPEN.MAS_DE_30_DIAS)}</div>
                 </div>
               </div>
 
@@ -108,8 +110,8 @@ export default function CockpitEjecutivo({ pipeline, semaforoUSD, semaforoPEN, e
                   <span className="text-[11px] font-bold text-amber-300">De 8 a 30 días</span>
                 </div>
                 <div className="text-right font-mono">
-                  <div className="text-amber-400 font-bold">${semaforoUSD.DE_8_A_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-                  <div className="text-[10px] text-slate-400">S/ {semaforoPEN.DE_8_A_30_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                  <div className="text-amber-400 font-bold">${fmt(semaforoUSD.DE_8_A_30_DIAS)}</div>
+                  <div className="text-[10px] text-slate-400">S/ {fmt(semaforoPEN.DE_8_A_30_DIAS)}</div>
                 </div>
               </div>
 
@@ -119,8 +121,8 @@ export default function CockpitEjecutivo({ pipeline, semaforoUSD, semaforoPEN, e
                   <span className="text-[11px] font-bold text-emerald-300">Hasta 7 días</span>
                 </div>
                 <div className="text-right font-mono">
-                  <div className="text-emerald-400 font-bold">${semaforoUSD.HASTA_7_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
-                  <div className="text-[10px] text-slate-400">S/ {semaforoPEN.HASTA_7_DIAS?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+                  <div className="text-emerald-400 font-bold">${fmt(semaforoUSD.HASTA_7_DIAS)}</div>
+                  <div className="text-[10px] text-slate-400">S/ {fmt(semaforoPEN.HASTA_7_DIAS)}</div>
                 </div>
               </div>
             </div>
@@ -128,7 +130,7 @@ export default function CockpitEjecutivo({ pipeline, semaforoUSD, semaforoPEN, e
 
           <div className="pt-3 border-t border-slate-800 text-[10px] text-slate-400 flex items-center justify-between font-mono">
             <span>Deuda Total Activa:</span>
-            <strong className="text-slate-200">${semaforoUSD.total_deuda?.toLocaleString('en-US', { minimumFractionDigits: 2 })} | S/ {semaforoPEN.total_deuda?.toLocaleString('en-US', { minimumFractionDigits: 2 })}</strong>
+            <strong className="text-slate-200">${fmt(semaforoUSD.total_deuda)} | S/ {fmt(semaforoPEN.total_deuda)}</strong>
           </div>
         </div>
 
@@ -141,7 +143,7 @@ export default function CockpitEjecutivo({ pipeline, semaforoUSD, semaforoPEN, e
                 <h3 className="text-xs font-bold text-white uppercase tracking-wider">Estructura por Etapa</h3>
               </div>
               <span className="text-[10px] font-mono text-teal-400 font-bold">
-                ${totalEtapasEquiv.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD
+                ${fmt(totalEtapasEquiv)} USD
               </span>
             </div>
 
@@ -150,7 +152,7 @@ export default function CockpitEjecutivo({ pipeline, semaforoUSD, semaforoPEN, e
                 <div className="flex justify-between text-[11px] mb-1">
                   <span className="text-slate-300 font-medium">1. Fijos Despacho</span>
                   <span className="font-mono font-bold text-teal-300">
-                    ${(etapas.FIJO_DESPACHO?.total_equiv_usd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    ${fmt(etapas.FIJO_DESPACHO?.total_equiv_usd)}
                   </span>
                 </div>
                 <div className="w-full bg-slate-950 rounded-full h-2 overflow-hidden border border-slate-800">
@@ -162,7 +164,7 @@ export default function CockpitEjecutivo({ pipeline, semaforoUSD, semaforoPEN, e
                 <div className="flex justify-between text-[11px] mb-1">
                   <span className="text-slate-300 font-medium">2. Post-Levante</span>
                   <span className="font-mono font-bold text-sky-300">
-                    ${(etapas.POST_LEVANTE?.total_equiv_usd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    ${fmt(etapas.POST_LEVANTE?.total_equiv_usd)}
                   </span>
                 </div>
                 <div className="w-full bg-slate-950 rounded-full h-2 overflow-hidden border border-slate-800">
@@ -174,7 +176,7 @@ export default function CockpitEjecutivo({ pipeline, semaforoUSD, semaforoPEN, e
                 <div className="flex justify-between text-[11px] mb-1">
                   <span className="text-amber-300 font-medium">3. Extraordinarios (Demurrage)</span>
                   <span className="font-mono font-bold text-amber-400">
-                    ${(etapas.EXTRAORDINARIO?.total_equiv_usd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    ${fmt(etapas.EXTRAORDINARIO?.total_equiv_usd)}
                   </span>
                 </div>
                 <div className="w-full bg-slate-950 rounded-full h-2 overflow-hidden border border-slate-800">

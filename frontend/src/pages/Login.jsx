@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
-import { guardarUsuario, limpiarSesionLocal } from '../utils/session';
+import { useAuth } from '../context/auth';
+import { mensajeDeError } from '../context/interaccion';
 
 function Login() {
+  const { actualizarUsuario, limpiarUsuario } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [mensaje, setMensaje] = useState('');
+  const [estadoMensaje, setEstadoMensaje] = useState({ texto: '', esError: false });
   const [cargando, setCargando] = useState(false);
   const navigate = useNavigate();
 
@@ -27,27 +29,28 @@ function Login() {
   const iniciarSesion = async (e) => {
     e.preventDefault();
     setCargando(true);
-    setMensaje("Conectando con el servidor...");
+    setEstadoMensaje({ texto: 'Conectando con el servidor...', esError: false });
     try {
       const formData = new URLSearchParams();
-      formData.append('username', username);
+      formData.append('username', username.trim());
       formData.append('password', password);
 
       const respuesta = await api.post('/login', formData, {
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       });
 
       // La sesión quedó en una cookie httpOnly; aquí solo se guardan nombre y rol para la interfaz
-      limpiarSesionLocal();
-      guardarUsuario(respuesta.data.usuario);
+      limpiarUsuario();
+      actualizarUsuario(respuesta.data.usuario);
       navigate('/app/logistica');
     } catch (error) {
       if (!error.response) {
-        setMensaje("Error de conexión: El backend (puerto 8000) no está activo.");
-      } else if (error.response?.data?.detail) {
-        setMensaje(`Acceso Denegado: ${error.response.data.detail}`);
+        setEstadoMensaje({ texto: 'Error de conexión: El servidor no responde.', esError: true });
       } else {
-        setMensaje("Acceso Denegado: Credenciales incorrectas.");
+        setEstadoMensaje({
+          texto: `Acceso Denegado: ${mensajeDeError(error, 'Credenciales incorrectas.')}`,
+          esError: true,
+        });
       }
     } finally {
       setCargando(false);
@@ -77,6 +80,7 @@ function Login() {
             </label>
             <input
               type="text"
+              autoComplete="username"
               placeholder="Ingresa tu usuario..."
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -91,6 +95,7 @@ function Login() {
             </label>
             <input
               type="password"
+              autoComplete="current-password"
               placeholder="••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -115,12 +120,13 @@ function Login() {
           </button>
         </form>
 
-        {mensaje && (
-          <div className={`p-3 rounded-lg text-xs text-center border animate-fadeIn ${mensaje.includes('Denegado')
+        {estadoMensaje.texto && (
+          <div className={`p-3 rounded-lg text-xs text-center border animate-fadeIn ${
+            estadoMensaje.esError
               ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
               : 'bg-teal-500/10 border-teal-500/30 text-teal-300'
-            }`}>
-            {mensaje}
+          }`}>
+            {estadoMensaje.texto}
           </div>
         )}
 

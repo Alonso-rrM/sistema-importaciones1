@@ -1,14 +1,16 @@
 /** Formulario de alta / modificación de un voucher (depósito bancario). */
-import Select from 'react-select';
 import { Lock, Pencil } from 'lucide-react';
-import { ESTILO_SELECT_TEAL } from '../../components/estilosSelect';
+import SelectBuscable from '../../components/SelectBuscable';
+import InputNumero from '../../components/InputNumero';
+import InputFecha from '../../components/InputFecha';
 import { MONEDA } from '../../constants';
+import { hoyLocalISO } from '../../utils/fechas';
 
 export default function FormularioVoucher({
   formData, setFormData, viewMode, isGuardando, handleGuardar, handleCancelarEdicion, opcionesBancos, opcionesImportadores, tienePagos,
 }) {
   return (
-    <form onSubmit={handleGuardar} className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 space-y-4">
+    <form noValidate onSubmit={handleGuardar} className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 space-y-4">
       <div className="flex items-center justify-between pb-3 border-b border-slate-800">
         <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
           <Pencil size={15} className="text-teal-400 shrink-0" />
@@ -29,13 +31,13 @@ export default function FormularioVoucher({
             <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
               Entidad Bancaria *
             </label>
-            <Select
+            <SelectBuscable
+              acento="teal"
               options={opcionesBancos}
-              value={opcionesBancos.find(b => b.value === formData.banco_id) || null}
-              onChange={op => setFormData({ ...formData, banco_id: op ? op.value : null })}
+              value={opcionesBancos.find((b) => b.value === formData.banco_id) || null}
+              onChange={(op) => setFormData({ ...formData, banco_id: op ? op.value : null })}
               placeholder="Seleccionar banco..."
               isClearable
-              styles={ESTILO_SELECT_TEAL}
             />
           </div>
 
@@ -43,14 +45,14 @@ export default function FormularioVoucher({
             <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
               Empresa Importadora Titular *
             </label>
-            <Select
+            <SelectBuscable
+              acento="teal"
               options={opcionesImportadores}
-              value={opcionesImportadores.find(i => i.value === formData.id_importador) || null}
-              onChange={op => setFormData({ ...formData, id_importador: op ? op.value : null })}
+              value={opcionesImportadores.find((i) => i.value === formData.id_importador) || null}
+              onChange={(op) => setFormData({ ...formData, id_importador: op ? op.value : null })}
               placeholder="Seleccionar importador..."
               isDisabled={viewMode === 'MODIFICAR' && tienePagos}
               isClearable
-              styles={ESTILO_SELECT_TEAL}
             />
           </div>
         </div>
@@ -89,12 +91,11 @@ export default function FormularioVoucher({
             <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
               Monto Total Depositado *
             </label>
-            <input
-              type="number"
+            <InputNumero
               step="0.01"
               required
               value={formData.monto_total}
-              onChange={e => setFormData({ ...formData, monto_total: e.target.value })}
+              onChange={(e) => setFormData({ ...formData, monto_total: e.target.value })}
               disabled={viewMode === 'MODIFICAR' && tienePagos}
               placeholder="0.00"
               className="w-full text-xs font-mono font-bold bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-right text-emerald-400 disabled:bg-slate-950 disabled:text-slate-500 focus:outline-none focus:border-teal-500"
@@ -104,14 +105,18 @@ export default function FormularioVoucher({
 
         <div>
           <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
-            Fecha de Transferencia / Depósito
+            Fecha de Transferencia / Depósito *
           </label>
-          <input
-            type="date"
-            value={formData.fecha_transferencia}
-            onChange={e => setFormData({ ...formData, fecha_transferencia: e.target.value })}
-            className="w-full sm:w-1/3 text-xs bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white focus:outline-none focus:border-teal-500"
-          />
+          <div className="w-full sm:w-1/3">
+            <InputFecha
+              aria-label="Fecha de transferencia o depósito"
+              required
+              max={hoyLocalISO()}
+              value={formData.fecha_transferencia}
+              onChange={(valor) => setFormData({ ...formData, fecha_transferencia: valor })}
+              className="text-xs bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white focus:outline-none"
+            />
+          </div>
         </div>
       </div>
 

@@ -10,11 +10,15 @@ import { Download, Clock, Banknote, CheckCircle2, AlertTriangle, Scale, Package,
 import api from '../services/api';
 import useConsulta from '../hooks/useConsulta';
 import useDebounce from '../hooks/useDebounce';
+import {
+  registrarProveedorEnCache, useConceptos, useProveedores, useTiposDocumento,
+} from '../hooks/useCatalogosCompartidos';
 import { descargarExcel } from '../utils/exportUtils';
 import ModalCrearProveedorRapido from '../components/ModalCrearProveedorRapido';
 import ModalAnularPago from '../components/ModalAnularPago';
-import { CATEGORIA_PROVEEDOR, CLASE_ADUANERA, ESTADO_PAGO, MONEDA } from '../constants';
+import { CATEGORIA_PROVEEDOR, CLASE_ADUANERA, ESTADO_PAGO, MONEDA, ROL } from '../constants';
 import { avisoDeCarga, mensajeDeError, useInteraccion } from '../context/interaccion';
+import { obtenerRol } from '../utils/session';
 import { validarDocumentoGasto, validarMonto } from '../utils/validaciones';
 import { confirmarCdaDeLaDam } from '../utils/confirmarCda';
 import { opcionesConAgenciaPrimero } from '../utils/proveedores';
@@ -49,22 +53,14 @@ const etiquetaProveedor = (p) => ({
   value: p.id_proveedor, label: p.ruc ? `${p.ruc} - ${p.nombre}` : p.nombre, categoria: p.categoria, idAgente: p.id_agente,
 });
 
-const CATALOGOS_VACIOS = Object.freeze({
-  damsRaw: [], opcionesMaestros: [], opcionesConceptos: [], opcionesProveedores: [], opcionesTiposDoc: [],
-});
+const LOOKUPS_VACIOS = Object.freeze({ damsRaw: [], opcionesMaestros: [] });
 
-const consultarCatalogos = () => Promise.all([
-  api.get('/maestros/lookup'),
-  api.get('/dams/lookup'),
-  api.get('/conceptos/'),
-  api.get('/proveedores/'),
-  api.get('/tipos-documento/'),
-]).then(([maestros, dams, conceptos, proveedores, tiposDoc]) => ({
+const consultarLookups = (signal) => Promise.all([
+  api.get('/maestros/lookup', { signal }),
+  api.get('/dams/lookup', { signal }),
+]).then(([maestros, dams]) => ({
   damsRaw: lista(dams),
   opcionesMaestros: lista(maestros).map((m) => ({ value: m.id_maestro, label: `Factura: ${m.numero_factura}`, idAgente: m.id_agente })),
-  opcionesConceptos: lista(conceptos).map((c) => ({ value: c.id_concepto, label: c.nombre, claseAduanera: c.clase_aduanera })),
-  opcionesProveedores: lista(proveedores).map(etiquetaProveedor),
-  opcionesTiposDoc: lista(tiposDoc).map((t) => ({ value: t.id_tipo_doc, label: t.nombre_documento, exigeFormato: t.exige_formato_comprobante !== false })),
 }));
 
 const formDesdeGasto = (gasto, damsRaw) => {
@@ -88,6 +84,9 @@ const Gastos = () => {
   const { avisar, confirmar } = useInteraccion();
   const navigate = useNavigate();
   const location = useLocation();
+  const userRole = obtenerRol();
+  const puedeCrearOEliminar = [ROL.SUPERADMIN, ROL.OPERACIONES].includes(userRole);
+  const puedeEditarObservaciones = [ROL.SUPERADMIN, ROL.OPERACIONES, ROL.FINANZAS].includes(userRole);
 
   // Si viene desde DAMs con una DAM precargada, la pantalla abre directamente el registro de un gasto
   const [desdeDam] = useState(() => location.state?.fromDam ?? null);
@@ -104,17 +103,30 @@ const Gastos = () => {
   }, [desdeDam]);
 
   const [selectedId, setSelectedId] = useState(null);
+  const [gastoDirecto, setGastoDirecto] = useState(null);
   const [isGuardando, setIsGuardando] = useState(false);
   const [isExportando, setIsExportando] = useState(false);
   const [gastoAEliminar, setGastoAEliminar] = useState(null);
   const [pagoAReversar, setPagoAReversar] = useState(null);
   const [modalCrearProveedorOpen, setModalCrearProveedorOpen] = useState(false);
 
-  // ----- Catálogos para filtros y formulario -----
-  const { datos: catalogos, setDatos: setCatalogos } = useConsulta(consultarCatalogos, {
-    inicial: CATALOGOS_VACIOS, alFallar: (error) => avisoDeCarga(avisar, 'los catálogos')(error),
+  // ----- Catálogos compartidos (TanStack Query) + lookups de expedientes/DAMs -----
+  const { datos: lookups } = useConsulta(consultarLookups, {
+    inicial: LOOKUPS_VACIOS, alFallar: (error) => avisoDeCarga(avisar, 'los expedientes y DAMs')(error),
   });
-  const { damsRaw, opcionesMaestros, opcionesConceptos, opcionesProveedores, opcionesTiposDoc } = catalogos;
+  const { damsRaw, opcionesMaestros } = lookups;
+  const { datos: conceptosRaw } = useConceptos();
+  const { datos: proveedoresRaw } = useProveedores();
+  const { datos: tiposDocRaw } = useTiposDocumento();
+  const opcionesConceptos = useMemo(
+    () => conceptosRaw.map((c) => ({ value: c.id_concepto, label: c.nombre, claseAduanera: c.clase_aduanera })),
+    [conceptosRaw],
+  );
+  const opcionesProveedores = useMemo(() => proveedoresRaw.map(etiquetaProveedor), [proveedoresRaw]);
+  const opcionesTiposDoc = useMemo(
+    () => tiposDocRaw.map((t) => ({ value: t.id_tipo_doc, label: t.nombre_documento, exigeFormato: t.exige_formato_comprobante !== false })),
+    [tiposDocRaw],
+  );
 
   // ----- Filtros de la bandeja -----
   const [searchTerm, setSearchTerm] = useState('');
@@ -162,10 +174,45 @@ const Gastos = () => {
   });
   const gastos = useMemo(() => paginaGastos?.data || [], [paginaGastos]);
   const totalRegistros = paginaGastos?.total_registros || 0;
-  const recargarGastos = () => recargar().catch((error) => avisoDeCarga(avisar, 'la lista de gastos')(error));
+  const recargarGastos = async () => {
+    try {
+      const nueva = await recargar();
+      if (!nueva) return;
+      if (gastoDirecto && !nueva.data?.some((g) => g.id_gasto === gastoDirecto.id_gasto)) {
+        const res = await api.get('/gastos/', { params: { id_gasto: gastoDirecto.id_gasto, limit: 1 } });
+        setGastoDirecto(res.data?.data?.[0] || null);
+      }
+    } catch (error) {
+      avisoDeCarga(avisar, 'la lista de gastos')(error);
+    }
+  };
 
-  // Seleccionado: el elegido; si no está en la página y no se edita nada, el primero de la lista
+  // ?gasto_id=... en la URL (desde Vouchers, Logística o Pagos): busca el gasto exacto por ID
+  const idGastoEnUrl = new URLSearchParams(location.search).get('gasto_id');
+  useEffect(() => {
+    if (!idGastoEnUrl) return undefined;
+    const idNum = Number(idGastoEnUrl);
+    if (!Number.isInteger(idNum) || idNum <= 0) return undefined;
+    const controlador = new AbortController();
+    api.get('/gastos/', { params: { id_gasto: idNum, limit: 1 }, signal: controlador.signal })
+      .then((res) => {
+        const encontrado = res.data?.data?.[0] || null;
+        if (encontrado) {
+          setGastoDirecto(encontrado);
+          setSelectedId(encontrado.id_gasto);
+          setIsDrawerOpen(false);
+          setViewMode(MODO.LISTA);
+        }
+      })
+      .catch((error) => {
+        if (error?.code !== 'ERR_CANCELED') avisoDeCarga(avisar, `el gasto #${idNum}`)(error);
+      });
+    return () => controlador.abort();
+  }, [idGastoEnUrl, avisar]);
+
+  // Seleccionado: el elegido (de la página o abierto por enlace directo ?gasto_id=); si no, el primero
   const selectedGasto = gastos.find((g) => g.id_gasto === selectedId)
+    ?? (gastoDirecto?.id_gasto === selectedId ? gastoDirecto : null)
     ?? (viewMode === MODO.LISTA ? gastos[0] ?? null : null);
 
   // Los RUC de la agencia de aduanas del expediente del gasto se muestran primero
@@ -226,12 +273,36 @@ const Gastos = () => {
   };
 
   const handleProveedorCreado = (nuevoProv) => {
-    setCatalogos((c) => ({ ...c, opcionesProveedores: [etiquetaProveedor(nuevoProv), ...c.opcionesProveedores] }));
+    registrarProveedorEnCache(nuevoProv);
     setForm((prev) => ({ ...prev, id_proveedor: nuevoProv.id_proveedor }));
   };
 
+  const esSoloObservaciones = viewMode === MODO.MODIFICAR && (
+    userRole === ROL.FINANZAS
+    || selectedGasto?.estado_pago === ESTADO_PAGO.PAGADO
+    || selectedGasto?.estado_pago === ESTADO_PAGO.PARCIAL
+  );
+
   const handleGuardar = async (e) => {
     e.preventDefault();
+    if (isGuardando) return;
+
+    if (esSoloObservaciones) {
+      setIsGuardando(true);
+      try {
+        await api.put(`/gastos/${selectedId}`, { observaciones: form.observaciones?.trim() || null });
+        await recargarGastos();
+        cerrarPanel();
+        setForm(FORM_VACIO);
+        avisar('✅ Observación actualizada exitosamente.', 'exito');
+      } catch (error) {
+        avisar(`Error al guardar:\n${mensajeDeError(error)}`, 'error');
+      } finally {
+        setIsGuardando(false);
+      }
+      return;
+    }
+
     const faltante = [
       [form.id_dam, 'Por favor seleccione una DAM asociada.'],
       [form.id_concepto, 'Por favor seleccione un concepto de gasto.'],
@@ -243,8 +314,6 @@ const Gastos = () => {
       return;
     }
     const monto = validarMonto(form.monto_original, { etiqueta: 'El monto total' });
-    // El formato del documento depende del concepto (C.D.A. si es del Estado) y del proveedor; al modificar,
-    // solo se revisa si cambió el documento, el proveedor o el concepto
     const documentoCambio = viewMode === MODO.NUEVO
       || String(form.numero_documento ?? '').trim() !== (selectedGasto?.numero_documento ?? '')
       || form.id_proveedor !== selectedGasto?.id_proveedor
@@ -276,7 +345,6 @@ const Gastos = () => {
         id_tipo_doc: parseInt(form.id_tipo_doc, 10),
         numero_documento: documento.valor,
         fecha_emision: form.fecha_emision || null,
-        // El monto viaja como texto: el backend lo lee como Decimal, sin errores de coma flotante
         monto_original: monto.valor,
         moneda: form.moneda || MONEDA.USD,
         observaciones: form.observaciones?.trim() || null,
@@ -290,6 +358,7 @@ const Gastos = () => {
       await recargarGastos();
       cerrarPanel();
       setForm(FORM_VACIO);
+      avisar(viewMode === MODO.NUEVO ? '✅ Gasto registrado exitosamente.' : '✅ Gasto actualizado exitosamente.', 'exito');
     } catch (error) {
       avisar(`Error al guardar:\n${mensajeDeError(error)}`, 'error');
     } finally {
@@ -347,13 +416,16 @@ const Gastos = () => {
             <span>{isExportando ? <Clock size={13} className="inline-block shrink-0 animate-spin" /> : <Download size={13} className="inline-block shrink-0" />}</span>
             <span>{isExportando ? 'Exportando...' : 'Exportar Excel'}</span>
           </button>
-          <button
-            onClick={abrirNuevo}
-            className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-lg transition-colors shadow-lg shadow-teal-600/20 flex items-center gap-1.5"
-          >
-            <span>+</span>
-            <span>Nuevo Gasto</span>
-          </button>
+          {puedeCrearOEliminar && (
+            <button
+              type="button"
+              onClick={abrirNuevo}
+              className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold rounded-lg transition-colors shadow-lg shadow-teal-600/20 flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>+</span>
+              <span>Nuevo Gasto</span>
+            </button>
+          )}
           <button
             onClick={() => navigate('/app/pagos')}
             className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-purple-300 text-xs font-semibold rounded-lg border border-purple-500/30 transition-colors flex items-center gap-1.5"
@@ -417,13 +489,17 @@ const Gastos = () => {
           totalPages={paginaGastos?.total_paginas || 1} totalRegistros={totalRegistros}
         />
         <DetalleGasto
-          gasto={selectedGasto} onNuevo={abrirNuevo} onEditar={abrirEdicion}
+          gasto={selectedGasto}
+          puedeCrearOEliminar={puedeCrearOEliminar}
+          puedeEditar={puedeEditarObservaciones}
+          onNuevo={abrirNuevo} onEditar={abrirEdicion}
           onEliminar={setGastoAEliminar} onReversarPago={setPagoAReversar}
         />
       </div>
 
       <FormularioGasto
         abierto={isDrawerOpen} viewMode={viewMode} selectedGasto={selectedGasto}
+        soloObservaciones={esSoloObservaciones}
         form={form} setForm={setForm} isGuardando={isGuardando}
         onGuardar={handleGuardar} onCerrar={cerrarPanel} onCrearProveedor={() => setModalCrearProveedorOpen(true)}
         damsRaw={damsRaw} opcionesMaestros={opcionesMaestros} opcionesDamsFiltradas={opcionesDamsFiltradas}

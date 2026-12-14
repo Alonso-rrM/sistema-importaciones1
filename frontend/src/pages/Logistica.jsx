@@ -9,11 +9,14 @@ import api from '../services/api';
 import { obtenerRol } from '../utils/session';
 import useConsulta from '../hooks/useConsulta';
 import useDebounce from '../hooks/useDebounce';
+import {
+  registrarProveedorEnCache, useAgentes, useAlmacenes, useConceptos, useImportadores, useProveedores, useTiposDocumento,
+} from '../hooks/useCatalogosCompartidos';
 import { descargarExcel } from '../utils/exportUtils';
 import ModalLiquidacionContenedor from '../components/ModalLiquidacionContenedor';
 import ModalCrearProveedorRapido from '../components/ModalCrearProveedorRapido';
 import { FileText, Trash2, Unlock, Receipt, FolderOpen } from 'lucide-react';
-import { CATEGORIA_PROVEEDOR, ESTADO_DOCUMENTARIO, ESTADO_LEVANTE, ROL, STATUS_LLEGADA, TIPO_VALOR } from '../constants';
+import { CATEGORIA_PROVEEDOR, ESTADO_DOCUMENTARIO, ROL, STATUS_LLEGADA, TIPO_VALOR } from '../constants';
 import { avisoDeCarga, mensajeDeError, useInteraccion } from '../context/interaccion';
 import { validarMonto } from '../utils/validaciones';
 import BandejaExpedientes from './logistica/BandejaExpedientes';
@@ -65,48 +68,35 @@ const idONulo = (valor) => (valor ? parseInt(valor, 10) : null);
 // Los montos viajan como texto: el backend los lee como Decimal, sin errores de coma flotante
 const montoONulo = (valor) => (valor !== '' && valor != null ? String(valor).trim() : null);
 
-const cuerpoDelFormulario = (formData) => ({
-  numero_factura: (formData.numero_factura || '').trim(),
-  documento_transporte: formData.documento_transporte?.trim() || null,
-  n_cont_fisico: formData.n_cont_fisico?.trim() || null,
-  status_llegada: formData.status_llegada || STATUS_LLEGADA.EN_TRANSITO,
-  fecha_embarque: fechaOVacia(formData.fecha_embarque),
-  fecha_arribo: fechaOVacia(formData.fecha_arribo),
-  fecha_recepcion_almacen: fechaOVacia(formData.fecha_recepcion_almacen),
-  id_proveedor: idONulo(formData.id_proveedor),
-  id_importador: idONulo(formData.id_importador),
-  id_agente: idONulo(formData.id_agente),
-  id_almacen: idONulo(formData.id_almacen),
-  fob_usd: montoONulo(formData.fob_usd),
-  flete_usd: montoONulo(formData.flete_usd),
-  tipo_valor: formData.tipo_valor || TIPO_VALOR.DEFINITIVO,
-  venta_sucesiva: formData.venta_sucesiva || 'NO',
-});
-
-const CATALOGOS_VACIOS = Object.freeze({
-  opcionesProveedores: [], opcionesImportadores: [], opcionesAgentes: [], opcionesAlmacenes: [],
-  opcionesConceptos: [], opcionesTiposDoc: [],
-});
-
-const consultarCatalogos = () => Promise.all(
-  ['/proveedores/', '/importadores/', '/agentes/', '/almacenes/', '/conceptos/', '/tipos-documento/'].map((ruta) => api.get(ruta)),
-).then(([prov, imp, ag, alm, conc, tipos]) => ({
-  opcionesProveedores: prov.data || [],
-  opcionesImportadores: imp.data || [],
-  opcionesAgentes: ag.data || [],
-  opcionesAlmacenes: alm.data || [],
-  opcionesConceptos: conc.data || [],
-  opcionesTiposDoc: tipos.data || [],
-}));
+const cuerpoDelFormulario = (formData) => {
+  const status = formData.status_llegada || STATUS_LLEGADA.EN_TRANSITO;
+  return {
+    numero_factura: (formData.numero_factura || '').trim(),
+    documento_transporte: formData.documento_transporte?.trim() || null,
+    n_cont_fisico: formData.n_cont_fisico?.trim() || null,
+    status_llegada: status,
+    fecha_embarque: fechaOVacia(formData.fecha_embarque),
+    fecha_arribo: fechaOVacia(formData.fecha_arribo),
+    fecha_recepcion_almacen: status === STATUS_LLEGADA.EN_ALMACEN ? fechaOVacia(formData.fecha_recepcion_almacen) : null,
+    id_proveedor: idONulo(formData.id_proveedor),
+    id_importador: idONulo(formData.id_importador),
+    id_agente: idONulo(formData.id_agente),
+    id_almacen: idONulo(formData.id_almacen),
+    fob_usd: montoONulo(formData.fob_usd),
+    flete_usd: montoONulo(formData.flete_usd),
+    tipo_valor: formData.tipo_valor || TIPO_VALOR.DEFINITIVO,
+    venta_sucesiva: formData.venta_sucesiva || 'NO',
+  };
+};
 
 const RELACIONES_VACIAS = Object.freeze({ damsVinculadas: [], gastosVinculados: [], estadoCuenta: null, kpiGastos: null });
 
-/** DAMs, gastos, estado de cuenta e indicadores del expediente abierto. */
-const consultaDeRelaciones = ({ id_maestro, numero_factura }) => () => Promise.all([
-  api.get(`/reporte-maestro/${id_maestro}`),
-  api.get('/gastos/', { params: { search: numero_factura, limit: 100 } }),
-  api.get(`/maestros/${id_maestro}/estado_cuenta`).catch(() => ({ data: null })),
-  api.get(`/maestros/${id_maestro}/kpi-gastos`).catch(() => ({ data: null })),
+/** DAMs, gastos (filtrados por id_maestro exacto), estado de cuenta e indicadores del expediente abierto. */
+const consultaDeRelaciones = ({ id_maestro }) => (signal) => Promise.all([
+  api.get(`/reporte-maestro/${id_maestro}`, { signal }),
+  api.get('/gastos/', { params: { id_maestro, limit: 100 }, signal }),
+  api.get(`/maestros/${id_maestro}/estado_cuenta`, { signal }).catch(() => ({ data: null })),
+  api.get(`/maestros/${id_maestro}/kpi-gastos`, { signal }).catch(() => ({ data: null })),
 ]).then(([dams, gastos, cuenta, kpi]) => ({
   damsVinculadas: dams.data?.dams || [],
   gastosVinculados: gastos.data?.data || [],
@@ -128,16 +118,18 @@ const Logistica = () => {
   const [modalAbierto, setModalAbierto] = useState(null);
   const cerrarModal = () => setModalAbierto(null);
 
-  // ----- Catálogos -----
-  const { datos: catalogos, setDatos: setCatalogos } = useConsulta(consultarCatalogos, {
-    inicial: CATALOGOS_VACIOS, alFallar: (error) => avisoDeCarga(avisar, 'los catálogos')(error),
-  });
-  const { opcionesProveedores, opcionesImportadores, opcionesAgentes, opcionesAlmacenes, opcionesConceptos, opcionesTiposDoc } = catalogos;
+  // ----- Catálogos compartidos (caché TanStack Query) -----
+  const { datos: opcionesProveedores } = useProveedores();
+  const { datos: opcionesImportadores } = useImportadores();
+  const { datos: opcionesAgentes } = useAgentes();
+  const { datos: opcionesAlmacenes } = useAlmacenes();
+  const { datos: opcionesConceptos } = useConceptos();
+  const { datos: opcionesTiposDoc } = useTiposDocumento();
   const proveedoresMap = useMemo(
     () => Object.fromEntries(opcionesProveedores.map((p) => [p.id_proveedor, p.nombre])), [opcionesProveedores]);
   const importadoresMap = useMemo(
     () => Object.fromEntries(opcionesImportadores.map((i) => [i.id_importador, i.nombre])), [opcionesImportadores]);
-  const agregarProveedor = (nuevo) => setCatalogos((c) => ({ ...c, opcionesProveedores: [nuevo, ...c.opcionesProveedores] }));
+  const agregarProveedor = (nuevo) => registrarProveedorEnCache(nuevo);
 
   // ----- Filtros y lista de expedientes -----
   const [searchTerm, setSearchTerm] = useState('');
@@ -263,12 +255,23 @@ const Logistica = () => {
         const res = await api.post('/maestros/', payload);
         setSelectedId(res.data.id_maestro);
         setViewMode('MODIFICAR');
-        setFormData((prev) => ({ ...prev, version: res.data?.version }));
+        setFormData((prev) => ({
+          ...prev,
+          version: res.data?.version,
+          estado_documentario: res.data?.estado_documentario ?? prev.estado_documentario,
+          fecha_levante_maestro: soloFecha(res.data?.fecha_levante_maestro),
+        }));
         setExpediente({ id_maestro: res.data.id_maestro, numero_factura: payload.numero_factura });
       } else {
         // Bloqueo optimista: se envía la versión leída; el backend responde 409 si otro usuario la cambió
         const res = await api.put(`/maestros/${selectedId}`, { ...payload, version: formData.version });
-        setFormData((prev) => ({ ...prev, version: res.data?.version }));
+        setFormData((prev) => ({
+          ...prev,
+          version: res.data?.version,
+          estado_documentario: res.data?.estado_documentario ?? prev.estado_documentario,
+          fecha_levante_maestro: soloFecha(res.data?.fecha_levante_maestro),
+          fecha_recepcion_almacen: soloFecha(res.data?.fecha_recepcion_almacen),
+        }));
         if (payload.numero_factura !== expediente?.numero_factura) {
           setExpediente({ id_maestro: selectedId, numero_factura: payload.numero_factura });
         }
@@ -293,8 +296,13 @@ const Logistica = () => {
     try {
       await api.post(`/maestros/${selectedId}/desbloquear/`);
       avisar('✅ Expediente desbloqueado correctamente.', 'exito');
-      setFormData((prev) => ({ ...prev, estado_levante: ESTADO_LEVANTE.SIN_LEVANTE }));
-      recargarMaestros();
+      const nuevaPagina = await recargarMaestros();
+      const actualizado = (nuevaPagina?.data || []).find((m) => m.id_maestro === selectedId);
+      if (actualizado) {
+        setFormData(formularioDesdeMaestro(actualizado));
+      } else {
+        setFormData((prev) => ({ ...prev, estado_documentario: ESTADO_DOCUMENTARIO.EN_PROCESO }));
+      }
     } catch (error) {
       avisar(`Error al desbloquear: ${mensajeDeError(error, 'Error desconocido')}`, 'error');
     }
@@ -447,7 +455,8 @@ const Logistica = () => {
         <ModalNuevoGasto
           expediente={datosExpediente} damsVinculadas={relaciones.damsVinculadas}
           opcionesConceptos={opcionesConceptos} opcionesProveedores={opcionesProveedores} opcionesTiposDoc={opcionesTiposDoc}
-          onProveedorCreado={agregarProveedor} onCerrar={cerrarModal} onRegistrado={actualizarRelaciones}
+          onProveedorCreado={agregarProveedor} onCerrar={cerrarModal}
+          onRegistrado={() => { actualizarRelaciones(); recargarMaestros(); }}
         />
       )}
 

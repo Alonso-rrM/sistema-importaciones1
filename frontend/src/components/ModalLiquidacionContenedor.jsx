@@ -3,6 +3,7 @@ import api from '../services/api';
 import { descargarExcel } from '../utils/exportUtils';
 import { ESTADO_LEVANTE, ESTADO_PAGO, MONEDA, TIPO_GASTO } from '../constants';
 import { mensajeDeError, useInteraccion } from '../context/interaccion';
+import InputNumero from './InputNumero';
 
 const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
   const { avisar } = useInteraccion();
@@ -46,6 +47,19 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
     }
   };
 
+  const cerrarConEscape = useEffectEvent((e) => {
+    if (e.key !== 'Escape') return;
+    if (document.querySelector('[data-dialogo]')) return;
+    onClose();
+  });
+
+  useEffect(() => {
+    window.addEventListener('keydown', cerrarConEscape);
+    return () => window.removeEventListener('keydown', cerrarConEscape);
+  }, []);
+
+  const tcNumSeguro = parseFloat(tcTextoValido(tc)) || 3.8;
+
   const handleTcChange = (e) => {
     setTc(e.target.value);
   };
@@ -56,16 +70,23 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
     }
   };
 
+  const handleTcKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleTcBlur();
+    }
+  };
+
   const handleExportarExcel = async () => {
     setIsExportingExcel(true);
     try {
       await descargarExcel(
         `/maestros/${idMaestro}/liquidacion-gastos/exportar`,
         { tipo_cambio_referencial: tcTextoValido(tc) },
-        `Liquidacion_Gastos_${data?.n_cont_fisico || data?.numero_factura || 'EXP'}.xlsx`
+        `Liquidacion_Gastos_${data?.n_cont_fisico || data?.numero_factura || 'EXP'}.xlsx`,
       );
     } catch (err) {
-      avisar(`Error al exportar Excel: ${err.response?.data?.detail || err.message || 'Error desconocido'}`, 'error');
+      avisar(`Error al exportar Excel: ${mensajeDeError(err)}`, 'error');
     } finally {
       setIsExportingExcel(false);
     }
@@ -83,8 +104,8 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
     setTimeout(() => {
       try {
         window.print();
-      } catch (err) {
-        console.error('Error al imprimir:', err);
+      } catch {
+        avisar('No se pudo abrir el diálogo de impresión del navegador.', 'error');
       } finally {
         setIsExportingPdf(false);
       }
@@ -183,12 +204,13 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
               <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 px-2.5 py-1.5 rounded-lg text-xs">
                 <span className="text-slate-400 font-medium text-[11px]">T.C. Ref:</span>
                 <span className="text-slate-400 text-xs font-mono">S/</span>
-                <input
-                  type="number"
+                <InputNumero
                   step="0.001"
+                  min="0.001"
                   value={tc}
                   onChange={handleTcChange}
                   onBlur={handleTcBlur}
+                  onKeyDown={handleTcKeyDown}
                   className="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-xs text-white font-mono focus:border-teal-500 focus:outline-none"
                   title="Cambia el Tipo de Cambio y presiona Enter o fuera del campo"
                 />
@@ -240,7 +262,7 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
             ) : data ? (
               <div
                 id="area-impresion-liquidacion"
-                className="w-full max-w-[230mm] bg-white text-slate-900 p-6 md:p-8 rounded-lg shadow-2xl border border-slate-300 text-[10px] leading-tight font-sans"
+                className="hoja-impresa-siempre-clara w-full max-w-[230mm] bg-white text-slate-900 p-6 md:p-8 rounded-lg shadow-2xl border border-slate-300 text-[10px] leading-tight font-sans"
               >
                 {/* 1. CABECERA / MEMBRETE OFICIAL */}
                 <div className="border-b-2 border-slate-900 pb-3 mb-3 flex justify-between items-start">
@@ -316,7 +338,7 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
                   <div className="border-r border-slate-200 pr-2 pt-1 border-t border-slate-200">
                     <span className="block text-slate-500 font-bold uppercase text-[8.5px]">T.C. Liquidación</span>
                     <span className="font-mono font-bold text-slate-900">
-                      S/ {(parseFloat(tc) || 3.8).toFixed(3)}
+                      S/ {tcNumSeguro.toFixed(3)}
                     </span>
                   </div>
                   <div className="pt-1 border-t border-slate-200">
@@ -328,8 +350,8 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
                 </div>
 
                 {/* 3. TABLA MAESTRA UNIFICADA (COLUMNAS 100% ALINEADAS ENTRE TODAS LAS ETAPAS) */}
-                <div className="mb-4 border border-slate-300 rounded overflow-hidden">
-                  <table className="w-full border-collapse table-fixed text-[9.5px]">
+                <div className="mb-4 border border-slate-300 rounded overflow-x-auto">
+                  <table className="w-full min-w-[680px] border-collapse table-fixed text-[9.5px]">
                     {/* Definición estricta de anchos de columna para garantizar uniformidad absoluta */}
                     <colgroup>
                       <col className="w-[8%]" />  {/* Fecha */}
@@ -496,9 +518,9 @@ const ContenidoLiquidacion = ({ idMaestro, onClose }) => {
                           </span>
                         </div>
                         <div className="flex justify-between items-center py-0.5 border-b border-teal-200 text-teal-800 pl-2">
-                          <span>Gastos en Soles conv. a USD (TC {parseFloat(tc).toFixed(3)}):</span>
+                          <span>Gastos en Soles conv. a USD (TC {tcNumSeguro.toFixed(3)}):</span>
                           <span className="font-mono text-slate-800">
-                            ${((data.totales?.pen?.original || 0) / (parseFloat(tc) || 3.80)).toLocaleString('en-US', { minimumFractionDigits: 2 })} USD
+                            ${((data.totales?.pen?.original || 0) / tcNumSeguro).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                           </span>
                         </div>
                         <div className="flex justify-between items-center py-1 font-bold text-teal-950 border-b-2 border-teal-300 bg-teal-100/60 px-1.5 rounded">

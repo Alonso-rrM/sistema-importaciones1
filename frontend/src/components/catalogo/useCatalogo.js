@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../../services/api';
 import useDebounce from '../../hooks/useDebounce';
+import { invalidarCatalogo } from '../../hooks/useCatalogosCompartidos';
 import { ESTADO_REGISTRO } from '../../constants';
 import { mensajeDeError, useInteraccion } from '../../context/interaccion';
 
@@ -147,11 +148,13 @@ export default function useCatalogo(definicion) {
       if (modo === MODO.NUEVO) {
         const { data } = await api.post(`/${ruta}/`, datos);
         avisar(`✅ ${textos.singular} ${o('registrad')} exitosamente.`, 'exito');
+        invalidarCatalogo(ruta);
         await cargar();
         setSeleccionId(data?.[campoId] ?? null);
       } else {
         await api.put(`/${ruta}/${seleccionId}`, datos);
         avisar(`✅ ${textos.singular} ${o('actualizad')} exitosamente.`, 'exito');
+        invalidarCatalogo(ruta);
         await cargar();
       }
       setModo(MODO.DETALLE);
@@ -174,6 +177,7 @@ export default function useCatalogo(definicion) {
     try {
       await api.delete(`/${ruta}/${seleccionId}`);
       avisar(`✅ ${textos.singular} "${nombreDe(definicion, seleccionado)}" ${o('desactivad')} correctamente.`, 'exito');
+      invalidarCatalogo(ruta);
       await cargar();
     } catch (error) {
       avisar(`❌ ${mensajeDeError(error, 'No se pudo desactivar.')}`, 'error');
@@ -185,6 +189,7 @@ export default function useCatalogo(definicion) {
     try {
       await api.put(`/${ruta}/${seleccionId}/restaurar`);
       avisar(`✅ ${textos.singular} "${nombreDe(definicion, seleccionado)}" ${o('restaurad')} a ACTIVO.`, 'exito');
+      invalidarCatalogo(ruta);
       await cargar();
     } catch (error) {
       avisar(`❌ ${mensajeDeError(error, 'No se pudo restaurar.')}`, 'error');
@@ -204,6 +209,7 @@ export default function useCatalogo(definicion) {
     try {
       await api.delete(`/${ruta}/${seleccionId}/fisico`);
       avisar(`✅ ${textos.singular} "${nombreDe(definicion, seleccionado)}" ${o('eliminad')} definitivamente.`, 'exito');
+      invalidarCatalogo(ruta);
       setSeleccionId(null);
       await cargar();
     } catch (error) {

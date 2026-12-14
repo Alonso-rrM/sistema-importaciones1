@@ -1,30 +1,71 @@
 /** Modal de confirmación para eliminar una DAM con motivo obligatorio de auditoría. */
+import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import ModalBase from '../../components/ModalBase';
+import { LARGO_MINIMO_MOTIVO } from '../../components/ModalAnularPago';
 
 export default function ModalEliminarDam({ motivo, onChangeMotivo, onCancelar, onConfirmar }) {
+  const [eliminando, setEliminando] = useState(false);
+  const largoValido = motivo.trim().length >= LARGO_MINIMO_MOTIVO;
+
+  const confirmar = async () => {
+    if (!largoValido || eliminando) return;
+    setEliminando(true);
+    try {
+      await onConfirmar();
+    } finally {
+      setEliminando(false);
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
-        <div className="bg-rose-950/30 border-b border-rose-900/50 p-4">
-          <h3 className="text-rose-400 font-bold flex items-center gap-1.5">
-            <AlertTriangle size={16} className="inline-block shrink-0" /> Confirmar Eliminación
-          </h3>
-        </div>
-        <div className="p-5">
-          <textarea
-            autoFocus
-            value={motivo}
-            onChange={(e) => onChangeMotivo(e.target.value)}
-            rows="3"
-            className="w-full text-sm bg-slate-950 border border-slate-700 text-slate-200 rounded p-2 focus:border-rose-500"
-            placeholder="Motivo de auditoría (mín 10 caracteres)..."
-          ></textarea>
-        </div>
-        <div className="bg-slate-800/50 p-4 flex justify-end gap-3">
-          <button onClick={onCancelar} className="px-4 py-2 text-sm font-bold text-slate-400 hover:text-slate-200">Cancelar</button>
-          <button onClick={onConfirmar} className="px-4 py-2 text-sm font-bold text-white bg-rose-600 rounded">Eliminar DAM</button>
+    <ModalBase
+      abierto
+      onCerrar={onCancelar}
+      bloqueado={eliminando}
+      maxWidth="max-w-md"
+      etiquetaAria="Confirmar eliminación de DAM"
+    >
+      <div className="bg-rose-950/30 border-b border-rose-900/50 p-4 flex items-center justify-between">
+        <h3 className="text-rose-400 font-bold text-sm flex items-center gap-1.5">
+          <AlertTriangle size={16} className="inline-block shrink-0" /> Confirmar Eliminación
+        </h3>
+        <button type="button" onClick={onCancelar} className="text-slate-400 hover:text-white text-xs cursor-pointer">✕</button>
+      </div>
+      <div className="p-5 space-y-2">
+        <label className="block text-[10px] font-bold uppercase text-slate-400">
+          Motivo de auditoría (mín. {LARGO_MINIMO_MOTIVO} caracteres) *
+        </label>
+        <textarea
+          autoFocus
+          value={motivo}
+          onChange={(e) => onChangeMotivo(e.target.value)}
+          rows={3}
+          className="w-full text-xs bg-slate-950 border border-slate-700 text-slate-200 rounded-lg p-2.5 focus:outline-none focus:border-rose-500 resize-none"
+          placeholder={`Motivo de auditoría (mín. ${LARGO_MINIMO_MOTIVO} caracteres)...`}
+        />
+        <div className="text-right text-[10px] font-mono text-slate-500">
+          {motivo.trim().length} / {LARGO_MINIMO_MOTIVO} caracteres
         </div>
       </div>
-    </div>
+      <div className="bg-slate-800/50 px-5 py-3.5 flex justify-end gap-3 border-t border-slate-800">
+        <button
+          type="button"
+          onClick={onCancelar}
+          disabled={eliminando}
+          className="px-4 py-2 text-xs font-bold text-slate-300 hover:text-white rounded-lg cursor-pointer"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onClick={confirmar}
+          disabled={!largoValido || eliminando}
+          className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-40 rounded-lg cursor-pointer"
+        >
+          {eliminando ? 'Eliminando...' : 'Eliminar DAM'}
+        </button>
+      </div>
+    </ModalBase>
   );
 }

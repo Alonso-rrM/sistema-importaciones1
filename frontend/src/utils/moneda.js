@@ -63,3 +63,11 @@ export function sumarMontosExactos(montos) {
   }
   return formatearCentavos(total);
 }
+
+/** True si el texto representa un tipo de cambio positivo válido (hasta 4 decimales). */
+export function tcEsValido(tc) {
+  const texto = String(tc ?? '').trim();
+  if (!/^\d{1,2}(\.\d{1,4})?$/.test(texto)) return false;
+  const escalado = aEnteroEscalado(texto, 4);
+  return escalado !== null && escalado > 0n;
+}

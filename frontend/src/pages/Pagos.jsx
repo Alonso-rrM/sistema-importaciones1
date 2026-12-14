@@ -10,6 +10,7 @@ import api from '../services/api';
 import { avisoDeCarga, useInteraccion } from '../context/interaccion';
 import useConsulta from '../hooks/useConsulta';
 import useDebounce from '../hooks/useDebounce';
+import { useBancos, useImportadores, useProveedores } from '../hooks/useCatalogosCompartidos';
 import { obtenerRol } from '../utils/session';
 import { ESTADO_PAGO, ROL } from '../constants';
 import EncabezadoPagos from './pagos/EncabezadoPagos';
@@ -36,21 +37,29 @@ const Pagos = () => {
   } = useTipoCambioDelDia();
   const historial = useHistorialPagos(activeTab === PESTANA.HISTORIAL);
 
-  const consultarBancos = useCallback(() => api.get('/bancos/').then((r) => r.data?.data || r.data || []), []);
-  const { datos: bancos } = useConsulta(consultarBancos, {
-    inicial: [], alFallar: (error) => avisoDeCarga(avisar, 'los bancos')(error),
-  });
+  const { datos: bancos } = useBancos();
+  const { datos: importadores } = useImportadores();
+  const { datos: proveedores } = useProveedores();
 
   // ----- Bandeja de obligaciones -----
   const [busqueda, setBusqueda] = useState('');
   const busquedaDiferida = useDebounce(busqueda, 400);
   const [filtro, setFiltro] = useState(FILTRO_PENDIENTES);
+  const [importadorFiltro, setImportadorFiltro] = useState('');
+  const [proveedorFiltro, setProveedorFiltro] = useState('');
   const [pagina, setPagina] = useState(1);
   const [limite, setLimite] = useState(20);
   const consultarGastos = useCallback((signal) => api.get('/gastos/', {
-    params: { page: pagina, limit: limite, estado_pago: filtro || undefined, search: busquedaDiferida.trim() || undefined },
+    params: {
+      page: pagina,
+      limit: limite,
+      estado_pago: filtro || undefined,
+      id_importador: importadorFiltro || undefined,
+      id_proveedor: proveedorFiltro || undefined,
+      search: busquedaDiferida.trim() || undefined,
+    },
     signal,
-  }).then((r) => r.data), [pagina, limite, filtro, busquedaDiferida]);
+  }).then((r) => r.data), [pagina, limite, filtro, importadorFiltro, proveedorFiltro, busquedaDiferida]);
   const { datos: paginaGastos, cargando, recargar } = useConsulta(consultarGastos, {
     alFallar: (error) => avisoDeCarga(avisar, 'las obligaciones')(error),
   });
@@ -63,13 +72,13 @@ const Pagos = () => {
   // Datos frescos del seleccionado tras un pago o una anulación (mismo gasto, sin reiniciar el panel)
   const gastoSeleccionado = gastos.find((g) => g.id_gasto === seleccion.gasto?.id_gasto) || seleccion.gasto;
 
-  // ----- Selección múltiple para Pago por Lote (mismo importador) -----
+  // ----- Canasta de Pago por Lote (persiste al cambiar búsqueda/filtros para sumar varios contenedores) -----
   const [seleccionLote, setSeleccionLote] = useState([]);
   const loteActualizado = seleccionLote
     .map((s) => gastos.find((g) => g.id_gasto === s.id_gasto) || s)
     .filter((g) => g.estado_pago !== ESTADO_PAGO.PAGADO);
   const loteIds = new Set(loteActualizado.map((g) => g.id_gasto));
-  const enModoLote = !esUsuarioOperaciones && loteActualizado.length >= 2;
+  const enModoLote = !esUsuarioOperaciones && loteActualizado.length >= 1;
 
   const toggleLote = (gasto) => {
     if (gasto.estado_pago === ESTADO_PAGO.PAGADO) return;
@@ -87,21 +96,48 @@ const Pagos = () => {
   const quitarDeLote = (idGasto) => setSeleccionLote((prev) => prev.filter((g) => g.id_gasto !== idGasto));
   const limpiarLote = () => setSeleccionLote([]);
 
-  const recargarGastos = () => recargar().catch((error) => avisoDeCarga(avisar, 'las obligaciones')(error));
+  const recargarGastos = async (idGastoPagado = null) => {
+    try {
+      const nuevaPagina = await recargar();
+      if (!nuevaPagina) return;
+      const listaNueva = nuevaPagina.data || [];
+      if (idGastoPagado && seleccion.gasto?.id_gasto === idGastoPagado) {
+        const actualizado = listaNueva.find((g) => g.id_gasto === idGastoPagado);
+        if (actualizado) {
+          setSeleccion((s) => ({ gasto: actualizado, vez: s.vez }));
+        } else {
+          // El gasto salió de la bandeja activa (p. ej. quedó 100% PAGADO): obtener su versión real para no congelar el estado anterior
+          try {
+            const res = await api.get('/gastos/', { params: { id_gasto: idGastoPagado, limit: 1 } });
+            const fresco = res.data?.data?.[0] || null;
+            setSeleccion((s) => ({ gasto: fresco, vez: s.vez + 1 }));
+          } catch {
+            setSeleccion((s) => ({ gasto: null, vez: s.vez + 1 }));
+          }
+        }
+      }
+    } catch (error) {
+      avisoDeCarga(avisar, 'las obligaciones')(error);
+    }
+  };
 
-  // ?gasto_id=... en la URL: abre esa obligación (por ejemplo, desde el botón "Pagar" de Gastos)
+  // ?gasto_id=... en la URL: busca por ID exacto (funciona incluso con miles de facturas)
   const idGastoEnUrl = new URLSearchParams(location.search).get('gasto_id');
   useEffect(() => {
     if (!idGastoEnUrl) return undefined;
-    let vigente = true;
-    api.get('/gastos/', { params: { search: String(idGastoEnUrl) } })
+    const idNum = Number(idGastoEnUrl);
+    if (!Number.isInteger(idNum) || idNum <= 0) return undefined;
+    const controlador = new AbortController();
+    api.get('/gastos/', { params: { id_gasto: idNum, limit: 1 }, signal: controlador.signal })
       .then((res) => {
-        const encontrado = (res.data?.data || []).find((g) => String(g.id_gasto) === String(idGastoEnUrl));
-        if (vigente && encontrado) setSeleccion((s) => ({ gasto: encontrado, vez: s.vez + 1 }));
+        const encontrado = res.data?.data?.[0] || null;
+        if (encontrado) setSeleccion((s) => ({ gasto: encontrado, vez: s.vez + 1 }));
       })
-      .catch((error) => console.error('Error al auto-seleccionar gasto:', error));
-    return () => { vigente = false; };
-  }, [idGastoEnUrl]);
+      .catch((error) => {
+        if (error?.code !== 'ERR_CANCELED') avisoDeCarga(avisar, `el gasto #${idNum}`)(error);
+      });
+    return () => controlador.abort();
+  }, [idGastoEnUrl, avisar]);
 
   return (
     <div className="flex-1 flex flex-col h-full bg-slate-950 text-slate-100 overflow-hidden font-sans">
@@ -150,9 +186,12 @@ const Pagos = () => {
           <BandejaObligaciones
             gastos={gastos} cargando={cargando} seleccionado={gastoSeleccionado} onSeleccionar={seleccionar}
             busqueda={busqueda} setBusqueda={setBusqueda} filtro={filtro} setFiltro={setFiltro}
+            importadores={importadores} importadorFiltro={importadorFiltro} setImportadorFiltro={setImportadorFiltro}
+            proveedores={proveedores} proveedorFiltro={proveedorFiltro} setProveedorFiltro={setProveedorFiltro}
             pagina={pagina} setPagina={setPagina} limite={limite} setLimite={setLimite}
             totalPaginas={paginaGastos?.total_paginas || 1} totalRegistros={paginaGastos?.total_registros || 0}
-            loteIds={loteIds} onToggleLote={toggleLote} onLimpiarLote={limpiarLote} permitirLote={!esUsuarioOperaciones}
+            loteIds={loteIds} loteGastos={loteActualizado} onToggleLote={toggleLote}
+            onQuitarDeLote={quitarDeLote} onLimpiarLote={limpiarLote} permitirLote={!esUsuarioOperaciones}
           />
           {enModoLote ? (
             <PanelPagoLote
@@ -175,7 +214,9 @@ const Pagos = () => {
         </div>
       )}
 
-      {activeTab === PESTANA.HISTORIAL && <HistorialPagos historial={historial} onPagoAnulado={recargarGastos} />}
+      {activeTab === PESTANA.HISTORIAL && (
+        <HistorialPagos historial={historial} onPagoAnulado={() => recargarGastos()} esUsuarioOperaciones={esUsuarioOperaciones} />
+      )}
     </div>
   );
 };

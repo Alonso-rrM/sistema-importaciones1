@@ -1,12 +1,12 @@
-import { useEffect, useRef } from 'react';
-import { Suspense } from 'react';
+import { useEffect, useEffectEvent, useRef, Suspense } from 'react';
 import LimiteDeErrores from './LimiteDeErrores';
 import { precargarPantallas } from '../pantallas';
 import EsperaDePantalla from './EsperaDePantalla';
 import { Outlet, NavLink, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { useTheme } from '../context/tema';
+import { useAuth } from '../context/auth';
 import api from '../services/api';
-import { obtenerUsuario, guardarUsuario, limpiarSesionLocal } from '../utils/session';
+import queryClient from '../services/queryClient';
 import { BarChart3, Package, FileText, Building2, Users, Briefcase, Factory, Tags, FileDigit, Landmark, Ticket, Banknote, Scale, ShieldCheck, Settings, Sun, Moon, LogOut, UserCog, KeyRound } from 'lucide-react';
 import { ROL } from '../constants';
 import { mensajeDeError, useInteraccion } from '../context/interaccion';
@@ -18,25 +18,27 @@ function Layout() {
   const menu = useRef(null);
   const { avisar, pedirDatos } = useInteraccion();
   const { isDark, toggleTheme } = useTheme();
-  const usuario = obtenerUsuario();
-  const userRole = usuario?.id_rol ?? null;
+  const { usuario, idRol: userRole, actualizarUsuario, limpiarUsuario } = useAuth();
+  const autenticado = Boolean(usuario);
 
-  // Valida contra el servidor que la cookie de sesión siga vigente (y refresca nombre/rol).
-  // Si expiró, el interceptor de api.js recibe 401 y redirige al login.
-  useEffect(() => { precargarPantallas(); }, []);
-
-  useEffect(() => {
-    if (!usuario) return;
+  const verificarSesion = useEffectEvent(() => {
+    precargarPantallas();
     api.get('/me')
-      .then(res => guardarUsuario(res.data))
-      .catch(err => {
+      .then((res) => actualizarUsuario(res.data))
+      .catch((err) => {
         if (err.response?.status === 401) {
-          limpiarSesionLocal();
+          limpiarUsuario();
           navigate('/login', { replace: true });
         }
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  });
+
+  // Valida contra el servidor que la cookie de sesión siga vigente (y refresca nombre/rol de inmediato).
+  // Solo precarga las pantallas si el usuario ya está autenticado.
+  useEffect(() => {
+    if (!autenticado) return;
+    verificarSesion();
+  }, [autenticado]);
 
   // En pantallas bajas la lista de opciones se desplaza: la opción de la página actual se mantiene a la vista
   useEffect(() => {
@@ -49,7 +51,8 @@ function Layout() {
 
   const cerrarSesion = async () => {
     try { await api.post('/logout'); } catch { /* aunque falle la red, se limpia la sesión local */ }
-    limpiarSesionLocal();
+    queryClient.clear();
+    limpiarUsuario();
     navigate('/login');
   };
 
@@ -109,8 +112,12 @@ function Layout() {
             <NavLink to="/app/vouchers" className={navClass} title="Vouchers"><Ticket size={18} className="shrink-0" /></NavLink>
             <NavLink to="/app/gastos" className={navClass} title="Registro Gastos"><Banknote size={18} className="shrink-0" /></NavLink>
             <NavLink to="/app/pagos" className={navClass} title="Liquidación Pagos"><Scale size={18} className="shrink-0" /></NavLink>
-            <div className="w-6 h-px shrink-0 bg-slate-700 my-1 mx-auto"></div>
-            <NavLink to="/app/auditoria" className={navClass} title="Auditoría"><ShieldCheck size={18} className="shrink-0" /></NavLink>
+            {(userRole === ROL.SUPERADMIN || userRole === ROL.AUDITOR) && (
+              <>
+                <div className="w-6 h-px shrink-0 bg-slate-700 my-1 mx-auto"></div>
+                <NavLink to="/app/auditoria" className={navClass} title="Auditoría"><ShieldCheck size={18} className="shrink-0" /></NavLink>
+              </>
+            )}
             {userRole === ROL.SUPERADMIN && (
               <>
                 <div className="w-6 h-px shrink-0 bg-slate-700 my-1 mx-auto"></div>

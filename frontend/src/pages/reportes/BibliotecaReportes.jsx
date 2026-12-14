@@ -1,7 +1,16 @@
-/** Biblioteca de exportación de reportes: Sábana Consolidada Excel y espacios reservados para gerencia. */
-import { Building2, Download, FolderOpen, RefreshCw, TrendingUp } from 'lucide-react';
+/** Biblioteca de exportación de reportes: Sábana Consolidada Excel y accesos a Gastos Operativos y Ranking. */
+import { ArrowRight, Building2, Download, FolderOpen, RefreshCw, TrendingUp } from 'lucide-react';
 
-export default function BibliotecaReportes({ rangoTemporal, isExportandoSabana, onExportarSabana }) {
+const ETIQUETA_RANGO = Object.freeze({
+  TODOS: 'Histórico completo',
+  MES: 'Este mes',
+  TRIMESTRE: 'Últimos 90 días',
+  ANIO: 'Este año',
+});
+
+export default function BibliotecaReportes({
+  rangoTemporal, isExportandoSabana, onExportarSabana, onAbrirGastosOperativos, onAbrirRankingProveedores,
+}) {
   return (
     <section className="space-y-4 pt-2">
       <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
@@ -9,7 +18,7 @@ export default function BibliotecaReportes({ rangoTemporal, isExportandoSabana, 
         <span>Biblioteca Central de Reportes & Datasets para Tablas Dinámicas</span>
       </h2>
 
-      <div className="bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 border border-teal-500/40 rounded-xl p-5 shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+      <div className="bg-gradient-to-r from-white via-teal-50/40 to-white dark:from-slate-900 dark:via-slate-800/80 dark:to-slate-900 border border-teal-500/40 rounded-xl p-5 shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
         <div className="space-y-2 max-w-2xl">
           <div className="flex items-center gap-2">
             <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-teal-500/20 text-teal-300 border border-teal-500/40 uppercase tracking-wider">
@@ -27,7 +36,7 @@ export default function BibliotecaReportes({ rangoTemporal, isExportandoSabana, 
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 font-mono pt-1">
             <span>• Columnas: 26 campos</span>
             <span>• Agrupación: Factura / Contenedor / DAM</span>
-            <span>• Filtro activo: {rangoTemporal}</span>
+            <span>• Filtro activo: {ETIQUETA_RANGO[rangoTemporal] || rangoTemporal}</span>
           </div>
         </div>
 
@@ -47,21 +56,43 @@ export default function BibliotecaReportes({ rangoTemporal, isExportandoSabana, 
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-        <div className="bg-slate-900/50 border border-slate-800 border-dashed rounded-xl p-4 flex items-center gap-3 text-slate-500">
-          <TrendingUp size={28} className="text-slate-600 shrink-0" />
-          <div>
-            <h4 className="text-xs font-bold text-slate-400">Reporte Ejecutivo de Landed Cost (Costo Unitario Puesto)</h4>
-            <p className="text-[11px] text-slate-500 mt-0.5">Espacio reservado para las fórmulas de costeo que se definan con Gerencia General.</p>
+        <button
+          type="button"
+          onClick={onAbrirGastosOperativos}
+          className="text-left bg-slate-900 hover:bg-slate-800/80 border border-teal-500/30 hover:border-teal-400/60 rounded-xl p-4 flex items-center justify-between gap-3 transition-all cursor-pointer group"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-teal-500/15 border border-teal-500/30 flex items-center justify-center shrink-0">
+              <TrendingUp size={20} className="text-teal-400" />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-white">Control de Gastos Operativos por Contenedor (Sin FOB/Flete)</h4>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Desglose por etapa (Fijos, Post-Levante y Extraordinarios), % sobre CFR y descarga a Excel.
+              </p>
+            </div>
           </div>
-        </div>
+          <ArrowRight size={16} className="text-teal-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+        </button>
 
-        <div className="bg-slate-900/50 border border-slate-800 border-dashed rounded-xl p-4 flex items-center gap-3 text-slate-500">
-          <Building2 size={28} className="text-slate-600 shrink-0" />
-          <div>
-            <h4 className="text-xs font-bold text-slate-400">Ranking & Exposición de Proveedores Logísticos</h4>
-            <p className="text-[11px] text-slate-500 mt-0.5">Módulo de auditoría de tarifas de navieras y almacenes en preparación.</p>
+        <button
+          type="button"
+          onClick={onAbrirRankingProveedores}
+          className="text-left bg-slate-900 hover:bg-slate-800/80 border border-purple-500/30 hover:border-purple-400/60 rounded-xl p-4 flex items-center justify-between gap-3 transition-all cursor-pointer group"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-purple-500/15 border border-purple-500/30 flex items-center justify-center shrink-0">
+              <Building2 size={20} className="text-purple-400" />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-white">Ranking & Exposición de Proveedores Logísticos</h4>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Volumen facturado, porcentaje pagado y deuda abierta por naviera, almacén y proveedor.
+              </p>
+            </div>
           </div>
-        </div>
+          <ArrowRight size={16} className="text-purple-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+        </button>
       </div>
     </section>
   );

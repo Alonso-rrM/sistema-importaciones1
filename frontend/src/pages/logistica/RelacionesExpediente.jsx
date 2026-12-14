@@ -1,7 +1,7 @@
 /** Pestañas con las DAMs y los gastos del expediente, con accesos a registrar, ver detalle y pagar. */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CreditCard } from 'lucide-react';
+import { CreditCard, ExternalLink } from 'lucide-react';
 import { CANAL_CONTROL, ESTADO_DAM, ESTADO_PAGO } from '../../constants';
 
 const PESTANA = Object.freeze({ DAMS: 'DAMS', GASTOS: 'GASTOS' });
@@ -128,17 +128,27 @@ export default function RelacionesExpediente({ damsVinculadas, gastosVinculados,
                       <td className="px-3 py-2 text-center"><span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${g.estado_pago === ESTADO_PAGO.PAGADO ? 'bg-emerald-900/30 text-emerald-400 border-emerald-800' : g.estado_pago === ESTADO_PAGO.PENDIENTE ? 'bg-rose-900/30 text-rose-400 border-rose-800' : 'bg-amber-900/30 text-amber-400 border-amber-800'}`}>{g.estado_pago}</span></td>
                       <td className="px-3 py-2 font-mono text-slate-400 truncate max-w-[120px]">{g.dam_numero || '-'}</td>
                       <td className="px-3 py-2 text-center">
-                        {g.estado_pago !== ESTADO_PAGO.PAGADO ? (
+                        <div className="inline-flex items-center justify-center gap-1.5">
                           <button
-                            onClick={(e) => { e.stopPropagation(); navigate(`/app/pagos?gasto_id=${g.id_gasto}`); }}
-                            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border transition-all duration-150 shadow-sm bg-purple-50 text-purple-700 border-purple-300 hover:bg-purple-700 hover:text-white hover:border-purple-700 dark:bg-purple-600/30 dark:text-purple-300 dark:border-purple-500/40 dark:hover:bg-purple-600 dark:hover:text-white cursor-pointer"
-                            title="Registrar pago de este gasto"
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); navigate(`/app/gastos?gasto_id=${g.id_gasto}`); }}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold rounded border border-teal-500/40 bg-teal-500/10 hover:bg-teal-500/20 text-teal-300 cursor-pointer"
+                            title="Ver ficha del gasto, factura y constancia PDF del pago"
                           >
-                            <CreditCard className="shrink-0" size={14} /> Pagar
+                            <ExternalLink size={11} className="shrink-0" />
+                            <span>Ver / PDF</span>
                           </button>
-                        ) : (
-                          <span className="text-[10px] text-emerald-400 font-bold">Liquidado</span>
-                        )}
+                          {g.estado_pago !== ESTADO_PAGO.PAGADO && (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); navigate(`/app/pagos?gasto_id=${g.id_gasto}`); }}
+                              className="inline-flex items-center justify-center gap-1 px-2 py-1 text-[10px] font-semibold rounded border transition-all duration-150 shadow-sm bg-purple-50 text-purple-700 border-purple-300 hover:bg-purple-700 hover:text-white hover:border-purple-700 dark:bg-purple-600/30 dark:text-purple-300 dark:border-purple-500/40 dark:hover:bg-purple-600 dark:hover:text-white cursor-pointer"
+                              title="Registrar pago de este gasto"
+                            >
+                              <CreditCard className="shrink-0" size={12} /> Pagar
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}

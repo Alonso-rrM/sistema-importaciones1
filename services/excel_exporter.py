@@ -565,3 +565,117 @@ def generar_excel_sabana_global(filas_sabana: list[dict]) -> tuple[io.BytesIO, s
     filename = f"Sabana_Consolidada_Liquidaciones_{ticket}.xlsx"
     return stream, filename
 
+
+def generar_excel_gastos_operativos(contenedores: list[dict], tc_ref: float) -> tuple[io.BytesIO, str]:
+    """Exporta el Control de Gastos Operativos por Contenedor (sin FOB ni Flete como columna central)."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Gastos Operativos"
+
+    columnas = [
+        "FACTURA / EXPEDIENTE", "N° CONTENEDOR", "IMPORTADOR", "ALMACÉN", "UBICACIÓN FÍSICA",
+        "ESTADO DOC.", "FECHA ARRIBO", "N° GASTOS",
+        "FIJOS DESPACHO (USD EQ.)", "POST-LEVANTE (USD EQ.)", "EXTRAORDINARIOS (USD EQ.)",
+        "TOTAL GASTOS OPERATIVOS (SIN FOB/FLETE) USD",
+        "OPERATIVOS NATIVO USD", "OPERATIVOS NATIVO PEN", "PENDIENTE PAGO (USD EQ.)",
+        "% EXTRAORDINARIOS", "T.C. REF.",
+        "FOB (USD)", "FLETE (USD)", "CFR (FOB + FLETE) USD",
+        "% OPERATIVO / CFR", "COSTO PUESTO TOTAL (CFR + OP.) USD",
+    ]
+    alineaciones = [
+        "left", "left", "left", "left", "center",
+        "center", "center", "center",
+        "right", "right", "right", "right",
+        "right", "right", "right",
+        "right", "right",
+        "right", "right", "right",
+        "right", "right",
+    ]
+    formatos = [
+        "@", "@", "@", "@", "@",
+        "@", "@", "#,##0",
+        "$#,##0.00", "$#,##0.00", "$#,##0.00", "$#,##0.00",
+        "$#,##0.00", '"S/ "#,##0.00', "$#,##0.00",
+        "0.00\"%\"", "0.000",
+        "$#,##0.00", "$#,##0.00", "$#,##0.00",
+        "0.00\"%\"", "$#,##0.00",
+    ]
+
+    datos = []
+    for c in contenedores:
+        datos.append([
+            c["numero_factura"],
+            c["n_cont_fisico"],
+            c["importador_nombre"],
+            c["almacen_nombre"],
+            c["status_llegada"],
+            c["estado_documentario"],
+            c["fecha_arribo"] or "-",
+            c["cantidad_gastos"],
+            c["fijos_despacho_usd"],
+            c["post_levante_usd"],
+            c["extraordinarios_usd"],
+            c["total_gastos_operativos_usd"],
+            c["operativos_nativo_usd"],
+            c["operativos_nativo_pen"],
+            c["pendiente_operativo_usd"],
+            c["porcentaje_extraordinarios"],
+            tc_ref,
+            c["fob_usd"],
+            c["flete_usd"],
+            c["cfr_usd"],
+            c["porcentaje_operativo_sobre_cfr"] if c["porcentaje_operativo_sobre_cfr"] is not None else "-",
+            c["costo_puesto_total_usd"],
+        ])
+
+    aplicar_estilos_profesionales(ws, columnas, datos, formatos, alineaciones)
+    stream = io.BytesIO()
+    wb.save(stream)
+    stream.seek(0)
+    ticket = generar_ticket_reporte("GOP")
+    return stream, f"Gastos_Operativos_Contenedores_{ticket}.xlsx"
+
+
+def generar_excel_ranking_proveedores(proveedores: list[dict], tc_ref: float) -> tuple[io.BytesIO, str]:
+    """Exporta el Ranking & Exposición de Proveedores Logísticos en Excel."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Ranking Proveedores"
+
+    columnas = [
+        "PROVEEDOR", "RUC", "CATEGORÍA", "N° DOCS",
+        "FACTURADO USD", "FACTURADO PEN", "TOTAL EQUIV. USD",
+        "PAGADO EQUIV. USD", "DEUDA USD", "DEUDA PEN", "DEUDA EQUIV. USD",
+        "% PAGADO", "T.C. REF.",
+    ]
+    alineaciones = [
+        "left", "center", "center", "center",
+        "right", "right", "right",
+        "right", "right", "right", "right",
+        "right", "right",
+    ]
+    formatos = [
+        "@", "@", "@", "#,##0",
+        "$#,##0.00", '"S/ "#,##0.00', "$#,##0.00",
+        "$#,##0.00", "$#,##0.00", '"S/ "#,##0.00', "$#,##0.00",
+        "0.00\"%\"", "0.000",
+    ]
+
+    datos = [
+        [
+            p["nombre"], p["ruc"], p["categoria"], p["cantidad_gastos"],
+            p["total_usd"], p["total_pen"], p["total_equiv_usd"],
+            p["pagado_equiv_usd"], p["pendiente_usd"], p["pendiente_pen"], p["pendiente_equiv_usd"],
+            p["porcentaje_pagado"], tc_ref,
+        ]
+        for p in proveedores
+    ]
+
+    aplicar_estilos_profesionales(ws, columnas, datos, formatos, alineaciones)
+    stream = io.BytesIO()
+    wb.save(stream)
+    stream.seek(0)
+    ticket = generar_ticket_reporte("PRV")
+    return stream, f"Ranking_Proveedores_Logisticos_{ticket}.xlsx"
+
+

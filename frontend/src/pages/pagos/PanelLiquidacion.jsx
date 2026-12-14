@@ -4,31 +4,34 @@
  * Se monta de nuevo cada vez que se elige una obligación (ver la `key` en Pagos.jsx).
  */
 import { useCallback, useState } from 'react';
-import Select from 'react-select';
-import { Banknote, CreditCard, Scale, ShieldCheck, Zap } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Banknote, CheckCircle2, CreditCard, ExternalLink, Scale, ShieldCheck, Zap } from 'lucide-react';
 import api from '../../services/api';
 import useConsulta from '../../hooks/useConsulta';
-import { ESTILO_SELECT_MORADO as ESTILO_SELECT } from '../../components/estilosSelect';
-import { ESTADO_PAGO, MONEDA } from '../../constants';
-import { mensajeDeError, useInteraccion } from '../../context/interaccion';
-import { convertirMonedaExacta, restarMontosExactos } from '../../utils/moneda';
+import SelectBuscable from '../../components/SelectBuscable';
+import InputNumero from '../../components/InputNumero';
+import InputFecha from '../../components/InputFecha';
+import SeccionAdjuntos from '../../components/SeccionAdjuntos';
+import { ESTADO_PAGO, MONEDA, TIPO_ENTIDAD_ADJUNTO } from '../../constants';
+import { avisoDeCarga, mensajeDeError, useInteraccion } from '../../context/interaccion';
+import { convertirMonedaExacta, restarMontosExactos, tcEsValido } from '../../utils/moneda';
+import { hoyLocalISO } from '../../utils/fechas';
 import { validarMonto } from '../../utils/validaciones';
 import { nuevaClaveIdempotencia } from '../../utils/idempotencia';
-
-const hoy = () => new Date().toISOString().split('T')[0];
 
 function saldoTextoGasto(gasto) {
   const saldo = parseFloat(gasto?.saldo_pendiente ?? gasto?.monto_original ?? 0);
   return saldo > 0 ? saldo.toFixed(2) : '0.00';
 }
 
-function formularioInicial(gasto, tcSugerido) {
+function formularioInicial(gasto) {
   const moneda = gasto?.moneda || MONEDA.USD;
   return {
     voucher_id: null,
-    fecha_pago: hoy(),
+    fecha_pago: hoyLocalISO(),
     moneda,
-    tipo_cambio: moneda === MONEDA.USD ? '1.000' : tcSugerido,
+    // null = seguir automáticamente al TC oficial del día (`tcSugerido`); texto = editado manualmente por Tesorería
+    tipo_cambio_manual: null,
     importe: saldoTextoGasto(gasto),
     importe_manual: false,
     pago_moneda_cruzada: false,
@@ -38,7 +41,8 @@ function formularioInicial(gasto, tcSugerido) {
 
 export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSugerido, esUsuarioOperaciones, onPagoRegistrado }) {
   const { avisar, confirmar } = useInteraccion();
-  const [form, setForm] = useState(() => formularioInicial(selectedGasto, tcSugerido));
+  const navigate = useNavigate();
+  const [form, setForm] = useState(() => formularioInicial(selectedGasto));
   const [idempotencyKey, setIdempotencyKey] = useState(nuevaClaveIdempotencia);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [mensajeExito, setMensajeExito] = useState(null);
@@ -46,8 +50,8 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
 
   // Vouchers del importador con saldo disponible
   const idImportador = selectedGasto?.id_importador;
-  const consultarVouchers = useCallback(async () => {
-    const res = await api.get(`/vouchers/?saldo_mayor_cero=true&id_importador=${idImportador}&limit=100`);
+  const consultarVouchers = useCallback(async (signal) => {
+    const res = await api.get(`/vouchers/?saldo_mayor_cero=true&id_importador=${idImportador}&limit=100`, { signal });
     const nombresBancos = Object.fromEntries(bancos.map((b) => [b.id_banco, b.nombre]));
     return (res.data?.data || []).map((v) => ({
       value: v.id_voucher,
@@ -57,7 +61,7 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
   }, [idImportador, bancos]);
   const { datos: opcionesVouchers, cargando: isLoadingVouchers, recargar: recargarVouchers } = useConsulta(
     idImportador ? consultarVouchers : null,
-    { inicial: [], alFallar: (error) => console.error('Error al cargar vouchers:', error) },
+    { inicial: [], alFallar: (error) => avisoDeCarga(avisar, 'los vouchers disponibles')(error) },
   );
 
   // Cálculos dinámicos para KPIs
@@ -74,17 +78,23 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
   const simboloVoucher = monedaVoucher === MONEDA.PEN ? 'S/' : '$';
   // El TC solo interviene si alguna de las tres monedas (pago, gasto, voucher) difiere
   const requiereTipoCambio = new Set([form.moneda, monedaGasto, monedaVoucher]).size > 1;
+  const tipoCambioActual = requiereTipoCambio ? (form.tipo_cambio_manual ?? tcSugerido) : '1.000';
+  const tipoCambioValido = !requiereTipoCambio || tcEsValido(tipoCambioActual);
   // El sobrecosto por spread bancario solo aplica cuando la moneda del pago difiere de la moneda del voucher
   const permiteDiferenciaBancaria = Boolean(voucherSeleccionado) && form.moneda !== monedaVoucher;
   const usaMonedaCruzada = permiteDiferenciaBancaria && form.pago_moneda_cruzada;
 
   const saldoBaseTexto = saldoTextoGasto(selectedGasto);
-  const amortizaEnGastoTexto = convertirMonedaExacta(form.importe, form.moneda, monedaGasto, form.tipo_cambio);
+  const amortizaEnGastoTexto = tipoCambioValido
+    ? convertirMonedaExacta(form.importe, form.moneda, monedaGasto, tipoCambioActual)
+    : '0.00';
   const diferenciaSaldoTexto = restarMontosExactos(saldoBaseTexto, amortizaEnGastoTexto);
   const diferenciaSaldoNum = parseFloat(diferenciaSaldoTexto);
-  const debitoTeoricoTexto = convertirMonedaExacta(form.importe, form.moneda, monedaVoucher, form.tipo_cambio);
+  const debitoTeoricoTexto = tipoCambioValido
+    ? convertirMonedaExacta(form.importe, form.moneda, monedaVoucher, tipoCambioActual)
+    : '0.00';
   const debitoRealValido = usaMonedaCruzada && /^\d+(\.\d+)?$/.test(String(form.monto_moneda_origen).trim());
-  const debitoEfectivoTexto = debitoRealValido ? parseFloat(form.monto_moneda_origen).toFixed(2) : debitoTeoricoTexto;
+  const debitoEfectivoTexto = debitoRealValido ? convertirMonedaExacta(form.monto_moneda_origen, monedaVoucher, monedaVoucher, '1') : debitoTeoricoTexto;
   const diferenciaCambioCalculada = usaMonedaCruzada
     ? Math.max(0, parseFloat(restarMontosExactos(debitoEfectivoTexto, debitoTeoricoTexto)))
     : 0;
@@ -93,14 +103,10 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
     if (!selectedGasto) return;
     const saldoBase = saldoTextoGasto(selectedGasto);
     setForm((prev) => {
-      const tcActual = parseFloat(prev.tipo_cambio) || 0;
-      const tcEfectivo = prev.moneda !== selectedGasto.moneda && (tcActual <= 0 || tcActual === 1)
-        ? tcSugerido
-        : prev.tipo_cambio;
+      const tcEf = prev.moneda !== selectedGasto.moneda ? (prev.tipo_cambio_manual ?? tcSugerido) : '1.000';
       return {
         ...prev,
-        tipo_cambio: tcEfectivo,
-        importe: convertirMonedaExacta(saldoBase, selectedGasto.moneda, prev.moneda, tcEfectivo),
+        importe: tcEsValido(tcEf) ? convertirMonedaExacta(saldoBase, selectedGasto.moneda, prev.moneda, tcEf) : saldoBase,
         importe_manual: false,
       };
     });
@@ -109,14 +115,10 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
   const handleSeleccionarVoucher = (opcion) => {
     const nuevoVoucher = opcion?.voucher || null;
     setForm((prev) => {
-      const necesitaTc = Boolean(nuevoVoucher) && nuevoVoucher.moneda !== (selectedGasto?.moneda || prev.moneda);
-      const tcActual = parseFloat(prev.tipo_cambio) || 0;
-      const tipoCambio = necesitaTc && (tcActual <= 0 || tcActual === 1) ? tcSugerido : prev.tipo_cambio;
       const mismaMonedaPagoVoucher = !nuevoVoucher || nuevoVoucher.moneda === prev.moneda;
       return {
         ...prev,
         voucher_id: opcion ? opcion.value : null,
-        tipo_cambio: tipoCambio,
         pago_moneda_cruzada: mismaMonedaPagoVoucher ? false : prev.pago_moneda_cruzada,
         monto_moneda_origen: mismaMonedaPagoVoucher ? '' : prev.monto_moneda_origen,
       };
@@ -127,16 +129,12 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
     if (!selectedGasto) return;
     const saldoBase = saldoTextoGasto(selectedGasto);
     setForm((prev) => {
-      const tcActual = parseFloat(prev.tipo_cambio) || 0;
-      const requiereTc = nuevaMoneda !== selectedGasto.moneda
-        || (voucherSeleccionado && voucherSeleccionado.moneda !== nuevaMoneda);
-      const tipoCambio = requiereTc && (tcActual <= 0 || tcActual === 1) ? tcSugerido : prev.tipo_cambio;
+      const tcEf = prev.tipo_cambio_manual ?? tcSugerido;
       const mismaMonedaVoucher = !voucherSeleccionado || voucherSeleccionado.moneda === nuevaMoneda;
       return {
         ...prev,
         moneda: nuevaMoneda,
-        tipo_cambio: tipoCambio,
-        importe: convertirMonedaExacta(saldoBase, selectedGasto.moneda, nuevaMoneda, tipoCambio),
+        importe: tcEsValido(tcEf) ? convertirMonedaExacta(saldoBase, selectedGasto.moneda, nuevaMoneda, tcEf) : saldoBase,
         importe_manual: false,
         pago_moneda_cruzada: mismaMonedaVoucher ? false : prev.pago_moneda_cruzada,
         monto_moneda_origen: mismaMonedaVoucher ? '' : prev.monto_moneda_origen,
@@ -147,13 +145,12 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
   const handleCambiarTc = (nuevoTc) => {
     setForm((prev) => {
       if (!selectedGasto || prev.importe_manual || prev.moneda === selectedGasto.moneda) {
-        return { ...prev, tipo_cambio: nuevoTc };
+        return { ...prev, tipo_cambio_manual: nuevoTc };
       }
-      const tcValido = /^\d+(\.\d+)?$/.test(String(nuevoTc).trim()) && parseFloat(nuevoTc) > 0;
       return {
         ...prev,
-        tipo_cambio: nuevoTc,
-        importe: tcValido
+        tipo_cambio_manual: nuevoTc,
+        importe: tcEsValido(nuevoTc)
           ? convertirMonedaExacta(saldoTextoGasto(selectedGasto), selectedGasto.moneda, prev.moneda, nuevoTc)
           : prev.importe,
       };
@@ -167,8 +164,12 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
       avisar('Operación denegada: Solo Tesorería o el Administrador pueden liquidar pagos.', 'advertencia');
       return;
     }
-    if (!form.voucher_id) {
+    if (!voucherSeleccionado) {
       setMensajeError('Debe seleccionar un Voucher bancario con saldo disponible.');
+      return;
+    }
+    if (requiereTipoCambio && !tipoCambioValido) {
+      setMensajeError('Ingrese un tipo de cambio positivo válido (hasta 4 decimales).');
       return;
     }
     const importe = validarMonto(form.importe, { etiqueta: 'El importe' });
@@ -185,12 +186,10 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
     }
 
     const resumenTc = requiereTipoCambio
-      ? `Tipo de cambio:  ${form.tipo_cambio}\n`
+      ? `Tipo de cambio:  ${tipoCambioActual}\n`
         + (form.moneda !== monedaGasto ? `Amortiza en el gasto:  ${monedaGasto} ${amortizaEnGastoTexto}\n` : '')
       : '';
 
-    // Confirmación explícita del contenedor y la DAM: evita pagar al contenedor equivocado cuando
-    // dos números se parecen (ej. GF-26522 vs GF-26222). El pago puede dar levante automáticamente.
     const confirmado = await confirmar({
       titulo: 'Confirme el destino del pago',
       mensaje:
@@ -199,7 +198,7 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
         `${selectedGasto.tipo_doc_nombre || 'Documento'}:  ${selectedGasto.numero_documento || '-'}\n` +
         `Importador:  ${selectedGasto.importador_nombre || '-'}\n` +
         `Concepto:  ${selectedGasto.concepto_nombre || '-'}\n` +
-        `Importe:  ${form.moneda} ${parseFloat(form.importe).toFixed(2)}\n` +
+        `Importe:  ${form.moneda} ${convertirMonedaExacta(form.importe, form.moneda, form.moneda, '1')}\n` +
         `${resumenTc}\n` +
         'Verifique el número del contenedor contra el documento de pago.\n' +
         'Si este pago completa la proforma u OMC, la DAM puede obtener el levante automáticamente.',
@@ -211,22 +210,21 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
     setMensajeError(null);
     setMensajeExito(null);
     try {
-      // El servidor calcula el débito del voucher, el importador y la diferencia cambiaria. Los montos
-      // se envían como texto para que el servidor los reciba como decimales exactos.
       await api.post('/pagos/', {
         id_gasto: selectedGasto.id_gasto,
-        voucher_id: form.voucher_id,
+        voucher_id: voucherSeleccionado.id_voucher,
         fecha_pago: form.fecha_pago || null,
         moneda: form.moneda,
         importe: String(form.importe),
-        tipo_cambio: requiereTipoCambio ? String(form.tipo_cambio) : '1',
+        tipo_cambio: requiereTipoCambio ? String(tipoCambioActual) : '1',
         pago_moneda_cruzada: usaMonedaCruzada,
         monto_moneda_origen: usaMonedaCruzada ? String(form.monto_moneda_origen) : null,
       }, { headers: { 'Idempotency-Key': idempotencyKey } });
 
+      avisar(`✅ Pago liquidado exitosamente para el Gasto #${selectedGasto.id_gasto}.`, 'exito');
       setMensajeExito(`¡Pago liquidado exitosamente para el Gasto #${selectedGasto.id_gasto}!`);
-      setIdempotencyKey(nuevaClaveIdempotencia());   // el próximo pago es otra operación
-      await Promise.all([onPagoRegistrado(), recargarVouchers().catch(() => {})]);
+      setIdempotencyKey(nuevaClaveIdempotencia());
+      await Promise.all([onPagoRegistrado(selectedGasto.id_gasto), recargarVouchers().catch(() => {})]);
     } catch (error) {
       setMensajeError(`Error en pago: ${mensajeDeError(error, 'Error inesperado al procesar la liquidación.')}`);
     } finally {
@@ -351,15 +349,80 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
             </div>
 
             <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Emisión del documento</span>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Emisión de factura / doc.</span>
               <div className="mt-1 font-mono text-sm text-slate-200">
                 {selectedGasto.fecha_emision || 'Sin fecha'}
               </div>
-              <span className="text-[10px] text-slate-500 mt-0.5 block">Fecha impresa en el documento</span>
+              <span className="text-[10px] text-slate-500 mt-0.5 block">Fecha del comprobante (opcional)</span>
             </div>
           </div>
 
-          {/* FORMULARIO DE LIQUIDACIÓN DE TESORERÍA */}
+          {/* PAGOS APLICADOS A ESTE GASTO (fecha de transferencia, voucher y constancia PDF) */}
+          {selectedGasto.pagos_detalle?.length > 0 && (
+            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Pagos Aplicados ({selectedGasto.pagos_detalle.length})
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/app/gastos?gasto_id=${selectedGasto.id_gasto}`)}
+                  className="text-[11px] text-teal-400 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <ExternalLink size={11} />
+                  <span>Ver ficha del gasto</span>
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {selectedGasto.pagos_detalle.map((p) => (
+                  <div key={p.id_pago} className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono font-bold text-slate-200">Pago #{p.id_pago}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px] font-bold">
+                        Fecha pago: {p.fecha_pago || 'S/F'}
+                      </span>
+                      <span className="text-slate-400 text-[11px]">
+                        {p.banco_nombre ? `${p.banco_nombre} · ` : ''}Op: <span className="font-mono text-teal-400">{p.numero_operacion || 'S/V'}</span>
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-emerald-400">
+                      {p.moneda === MONEDA.PEN ? 'S/' : '$'} {parseFloat(p.importe).toFixed(2)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* FORMULARIO DE LIQUIDACIÓN DE TESORERÍA (o resumen si ya quedó 100% liquidado) */}
+          {selectedGasto.estado_pago === ESTADO_PAGO.PAGADO && saldoPendiente <= 0 ? (
+            <div className="space-y-3">
+              <div className="p-4 bg-emerald-950/20 border border-emerald-500/30 rounded-xl flex items-center gap-3 text-xs">
+                <CheckCircle2 size={20} className="text-emerald-400 shrink-0" />
+                <div>
+                  <div className="font-bold text-emerald-300">Obligación 100% Liquidada</div>
+                  <p className="text-slate-400 mt-0.5">
+                    Este gasto no tiene saldo pendiente. Para corregir o anular el pago, hazlo desde la pestaña «Historial de Pagos» o desde el Voucher correspondiente.
+                  </p>
+                </div>
+              </div>
+              {selectedGasto.pagos_detalle
+                ?.filter((p, idx, arr) => p.voucher_id && arr.findIndex((x) => x.voucher_id === p.voucher_id) === idx)
+                .map((p) => (
+                  <SeccionAdjuntos
+                    key={`adj-voucher-liq-${p.voucher_id}`}
+                    entidadTipo={TIPO_ENTIDAD_ADJUNTO.VOUCHER}
+                    entidadId={p.voucher_id}
+                    puedeEditar={false}
+                    titulo={`Constancia Bancaria · Voucher #${p.voucher_id}${p.banco_nombre ? ` (${p.banco_nombre} · Op. ${p.numero_operacion || 'S/N'})` : ''}`}
+                    mensajeVacio="Aún no se ha adjuntado PDF/foto a este voucher en la pantalla de Vouchers."
+                  />
+                ))}
+            </div>
+          ) : (
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2">
@@ -387,14 +450,14 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
                   <span>Voucher Bancario de Origen (Importador) *</span>
                   {isLoadingVouchers && <span className="text-purple-400 text-[10px] animate-pulse">Cargando vouchers...</span>}
                 </label>
-                <Select
+                <SelectBuscable
+                  acento="morado"
                   options={opcionesVouchers}
-                  value={opcionesVouchers.find(op => op.value === form.voucher_id) || null}
+                  value={opcionesVouchers.find((op) => op.value === form.voucher_id) || null}
                   onChange={handleSeleccionarVoucher}
                   placeholder="Seleccionar voucher con saldo a favor..."
                   isClearable
-                  styles={ESTILO_SELECT}
-                  noOptionsMessage={() => "No hay vouchers con saldo disponible para este importador"}
+                  noOptionsMessage={() => 'No hay vouchers con saldo disponible para este importador'}
                 />
                 {opcionesVouchers.length === 0 && !isLoadingVouchers && (
                   <p className="mt-1.5 text-[11px] text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2 flex items-center gap-1.5">
@@ -424,11 +487,10 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
                   <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1">
                     Tipo de Cambio
                   </label>
-                  <input
-                    type="number"
+                  <InputNumero
                     step="0.001"
-                    value={form.tipo_cambio}
-                    onChange={e => handleCambiarTc(e.target.value)}
+                    value={tipoCambioActual}
+                    onChange={(e) => handleCambiarTc(e.target.value)}
                     disabled={!requiereTipoCambio}
                     className="w-full text-xs font-mono bg-slate-900 border border-slate-700 rounded-lg p-2 text-white disabled:bg-slate-950 disabled:text-slate-500 focus:outline-none focus:border-purple-500"
                   />
@@ -438,11 +500,10 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
                   <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1">
                     Importe a Liquidar *
                   </label>
-                  <input
-                    type="number"
+                  <InputNumero
                     step="0.01"
                     value={form.importe}
-                    onChange={e => setForm((prev) => ({ ...prev, importe: e.target.value, importe_manual: true }))}
+                    onChange={(e) => setForm((prev) => ({ ...prev, importe: e.target.value, importe_manual: true }))}
                     className="w-full text-xs font-mono font-bold bg-slate-900 border border-slate-700 rounded-lg p-2 text-right text-emerald-400 focus:outline-none focus:border-purple-500"
                   />
                 </div>
@@ -451,11 +512,13 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
                   <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1">
                     Fecha Transferencia
                   </label>
-                  <input
-                    type="date"
+                  <InputFecha
+                    acento="morado"
+                    aria-label="Fecha de transferencia"
+                    max={hoyLocalISO()}
                     value={form.fecha_pago}
-                    onChange={e => setForm({ ...form, fecha_pago: e.target.value })}
-                    className="w-full text-xs bg-slate-900 border border-slate-700 rounded-lg p-2 text-white focus:outline-none focus:border-purple-500"
+                    onChange={(valor) => setForm({ ...form, fecha_pago: valor })}
+                    className="text-xs bg-slate-900 border border-slate-700 rounded-lg p-2 text-white focus:outline-none"
                   />
                 </div>
               </div>
@@ -522,11 +585,10 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
                         <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1">
                           Monto Total Descontado del Voucher ({monedaVoucher}) *
                         </label>
-                        <input
-                          type="number"
+                        <InputNumero
                           step="0.01"
                           value={form.monto_moneda_origen}
-                          onChange={e => setForm({ ...form, monto_moneda_origen: e.target.value })}
+                          onChange={(e) => setForm({ ...form, monto_moneda_origen: e.target.value })}
                           placeholder={`Ej. ${debitoTeoricoTexto}`}
                           className="w-full text-xs font-mono bg-slate-950 border border-slate-700 rounded-lg p-2 text-right text-white focus:outline-none focus:border-purple-500"
                         />
@@ -558,7 +620,7 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
 
                 <button
                   type="submit"
-                  disabled={isSubmitting || esUsuarioOperaciones || !form.voucher_id || saldoPendiente <= 0}
+                  disabled={isSubmitting || esUsuarioOperaciones || !voucherSeleccionado || saldoPendiente <= 0 || !tipoCambioValido}
                   className="px-6 py-2.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white rounded-lg text-xs font-bold tracking-wide transition-all shadow-lg shadow-purple-600/20 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {isSubmitting ? (
@@ -576,6 +638,7 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
               </div>
             </form>
           </div>
+          )}
 
         </div>
       )}
