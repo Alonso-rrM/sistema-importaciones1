@@ -103,6 +103,7 @@ const Gastos = () => {
   }, [desdeDam]);
 
   const [selectedId, setSelectedId] = useState(null);
+  const [gastoDirecto, setGastoDirecto] = useState(null);
   const [isGuardando, setIsGuardando] = useState(false);
   const [isExportando, setIsExportando] = useState(false);
   const [gastoAEliminar, setGastoAEliminar] = useState(null);
@@ -173,10 +174,44 @@ const Gastos = () => {
   });
   const gastos = useMemo(() => paginaGastos?.data || [], [paginaGastos]);
   const totalRegistros = paginaGastos?.total_registros || 0;
-  const recargarGastos = () => recargar().catch((error) => avisoDeCarga(avisar, 'la lista de gastos')(error));
+  const recargarGastos = async () => {
+    try {
+      const nueva = await recargar();
+      if (gastoDirecto && !nueva?.data?.some((g) => g.id_gasto === gastoDirecto.id_gasto)) {
+        const res = await api.get('/gastos/', { params: { id_gasto: gastoDirecto.id_gasto, limit: 1 } });
+        setGastoDirecto(res.data?.data?.[0] || null);
+      }
+    } catch (error) {
+      avisoDeCarga(avisar, 'la lista de gastos')(error);
+    }
+  };
 
-  // Seleccionado: el elegido; si no está en la página y no se edita nada, el primero de la lista
+  // ?gasto_id=... en la URL (desde Vouchers, Logística o Pagos): busca el gasto exacto por ID
+  const idGastoEnUrl = new URLSearchParams(location.search).get('gasto_id');
+  useEffect(() => {
+    if (!idGastoEnUrl) return undefined;
+    const idNum = Number(idGastoEnUrl);
+    if (!Number.isInteger(idNum) || idNum <= 0) return undefined;
+    const controlador = new AbortController();
+    api.get('/gastos/', { params: { id_gasto: idNum, limit: 1 }, signal: controlador.signal })
+      .then((res) => {
+        const encontrado = res.data?.data?.[0] || null;
+        if (encontrado) {
+          setGastoDirecto(encontrado);
+          setSelectedId(encontrado.id_gasto);
+          setIsDrawerOpen(false);
+          setViewMode(MODO.LISTA);
+        }
+      })
+      .catch((error) => {
+        if (error?.code !== 'ERR_CANCELED') avisoDeCarga(avisar, `el gasto #${idNum}`)(error);
+      });
+    return () => controlador.abort();
+  }, [idGastoEnUrl, avisar]);
+
+  // Seleccionado: el elegido (de la página o abierto por enlace directo ?gasto_id=); si no, el primero
   const selectedGasto = gastos.find((g) => g.id_gasto === selectedId)
+    ?? (gastoDirecto?.id_gasto === selectedId ? gastoDirecto : null)
     ?? (viewMode === MODO.LISTA ? gastos[0] ?? null : null);
 
   // Los RUC de la agencia de aduanas del expediente del gasto se muestran primero

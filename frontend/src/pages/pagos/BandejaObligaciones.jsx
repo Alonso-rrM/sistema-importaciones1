@@ -243,7 +243,7 @@ export default function BandejaObligaciones({
                         title={otroImportador
                           ? `Pertenece a otro importador (el lote actual es de ${nombreImportadorLote})`
                           : 'Agregar a la canasta de pago por lote (puede mezclar varios contenedores del mismo importador)'}
-                        className="w-3.5 h-3.5 rounded border-slate-600 bg-slate-950 text-purple-600 focus:ring-purple-500 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                        className="w-4 h-4 rounded border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-950 text-purple-600 checked:bg-purple-600 checked:border-purple-600 focus:ring-purple-500 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                       />
                     )}
                     <span className="font-mono font-bold text-xs text-purple-400">#{g.id_gasto}</span>

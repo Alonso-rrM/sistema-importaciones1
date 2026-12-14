@@ -19,7 +19,13 @@ function formatearTamano(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export default function SeccionAdjuntos({ entidadTipo, entidadId, puedeEditar = false, titulo = 'Comprobantes Adjuntos (PDF / Imagen)' }) {
+export default function SeccionAdjuntos({
+  entidadTipo,
+  entidadId,
+  puedeEditar = false,
+  titulo = 'Comprobantes Adjuntos (PDF / Imagen)',
+  mensajeVacio,
+}) {
   const { avisar, confirmar } = useInteraccion();
   const inputRef = useRef(null);
   const [subiendo, setSubiendo] = useState(false);
@@ -138,7 +144,9 @@ export default function SeccionAdjuntos({ entidadTipo, entidadId, puedeEditar = 
         <p className="text-xs text-slate-500">Cargando comprobantes adjuntos...</p>
       ) : adjuntos.length === 0 ? (
         <p className="text-xs text-slate-500 italic">
-          Sin archivos adjuntos. Puede subir la factura PDF o foto del comprobante (máx. {LIMITE_MB} MB).
+          {mensajeVacio || (puedeEditar
+            ? `Sin archivos adjuntos. Puede subir la factura PDF o foto del comprobante (máx. ${LIMITE_MB} MB).`
+            : 'Sin archivos adjuntos registrados.')}
         </p>
       ) : (
         <ul className="space-y-2">

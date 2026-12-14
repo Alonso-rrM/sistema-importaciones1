@@ -4,12 +4,14 @@
  * Se monta de nuevo cada vez que se elige una obligación (ver la `key` en Pagos.jsx).
  */
 import { useCallback, useState } from 'react';
-import { Banknote, CreditCard, Scale, ShieldCheck, Zap } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Banknote, CheckCircle2, CreditCard, ExternalLink, Scale, ShieldCheck, Zap } from 'lucide-react';
 import api from '../../services/api';
 import useConsulta from '../../hooks/useConsulta';
 import SelectBuscable from '../../components/SelectBuscable';
 import InputNumero from '../../components/InputNumero';
-import { ESTADO_PAGO, MONEDA } from '../../constants';
+import SeccionAdjuntos from '../../components/SeccionAdjuntos';
+import { ESTADO_PAGO, MONEDA, TIPO_ENTIDAD_ADJUNTO } from '../../constants';
 import { avisoDeCarga, mensajeDeError, useInteraccion } from '../../context/interaccion';
 import { convertirMonedaExacta, restarMontosExactos, tcEsValido } from '../../utils/moneda';
 import { hoyLocalISO } from '../../utils/fechas';
@@ -38,6 +40,7 @@ function formularioInicial(gasto) {
 
 export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSugerido, esUsuarioOperaciones, onPagoRegistrado }) {
   const { avisar, confirmar } = useInteraccion();
+  const navigate = useNavigate();
   const [form, setForm] = useState(() => formularioInicial(selectedGasto));
   const [idempotencyKey, setIdempotencyKey] = useState(nuevaClaveIdempotencia);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -345,15 +348,80 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
             </div>
 
             <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Emisión del documento</span>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Emisión de factura / doc.</span>
               <div className="mt-1 font-mono text-sm text-slate-200">
                 {selectedGasto.fecha_emision || 'Sin fecha'}
               </div>
-              <span className="text-[10px] text-slate-500 mt-0.5 block">Fecha impresa en el documento</span>
+              <span className="text-[10px] text-slate-500 mt-0.5 block">Fecha del comprobante (opcional)</span>
             </div>
           </div>
 
-          {/* FORMULARIO DE LIQUIDACIÓN DE TESORERÍA */}
+          {/* PAGOS APLICADOS A ESTE GASTO (fecha de transferencia, voucher y constancia PDF) */}
+          {selectedGasto.pagos_detalle?.length > 0 && (
+            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Pagos Aplicados ({selectedGasto.pagos_detalle.length})
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/app/gastos?gasto_id=${selectedGasto.id_gasto}`)}
+                  className="text-[11px] text-teal-400 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <ExternalLink size={11} />
+                  <span>Ver ficha del gasto</span>
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {selectedGasto.pagos_detalle.map((p) => (
+                  <div key={p.id_pago} className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono font-bold text-slate-200">Pago #{p.id_pago}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px] font-bold">
+                        Fecha pago: {p.fecha_pago || 'S/F'}
+                      </span>
+                      <span className="text-slate-400 text-[11px]">
+                        {p.banco_nombre ? `${p.banco_nombre} · ` : ''}Op: <span className="font-mono text-teal-400">{p.numero_operacion || 'S/V'}</span>
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-emerald-400">
+                      {p.moneda === MONEDA.PEN ? 'S/' : '$'} {parseFloat(p.importe).toFixed(2)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* FORMULARIO DE LIQUIDACIÓN DE TESORERÍA (o resumen si ya quedó 100% liquidado) */}
+          {selectedGasto.estado_pago === ESTADO_PAGO.PAGADO && saldoPendiente <= 0 ? (
+            <div className="space-y-3">
+              <div className="p-4 bg-emerald-950/20 border border-emerald-500/30 rounded-xl flex items-center gap-3 text-xs">
+                <CheckCircle2 size={20} className="text-emerald-400 shrink-0" />
+                <div>
+                  <div className="font-bold text-emerald-300">Obligación 100% Liquidada</div>
+                  <p className="text-slate-400 mt-0.5">
+                    Este gasto no tiene saldo pendiente. Para corregir o anular el pago, hazlo desde la pestaña «Historial de Pagos» o desde el Voucher correspondiente.
+                  </p>
+                </div>
+              </div>
+              {selectedGasto.pagos_detalle
+                ?.filter((p, idx, arr) => p.voucher_id && arr.findIndex((x) => x.voucher_id === p.voucher_id) === idx)
+                .map((p) => (
+                  <SeccionAdjuntos
+                    key={`adj-voucher-liq-${p.voucher_id}`}
+                    entidadTipo={TIPO_ENTIDAD_ADJUNTO.VOUCHER}
+                    entidadId={p.voucher_id}
+                    puedeEditar={false}
+                    titulo={`Constancia Bancaria · Voucher #${p.voucher_id}${p.banco_nombre ? ` (${p.banco_nombre} · Op. ${p.numero_operacion || 'S/N'})` : ''}`}
+                    mensajeVacio="Aún no se ha adjuntado PDF/foto a este voucher en la pantalla de Vouchers."
+                  />
+                ))}
+            </div>
+          ) : (
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2">
@@ -568,6 +636,7 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
               </div>
             </form>
           </div>
+          )}
 
         </div>
       )}

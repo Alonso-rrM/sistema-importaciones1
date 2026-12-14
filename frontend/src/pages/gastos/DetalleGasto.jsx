@@ -11,6 +11,19 @@ export default function DetalleGasto({
   const navigate = useNavigate();
   const rol = obtenerRol();
   const puedePagarOReversar = [ROL.SUPERADMIN, ROL.FINANZAS].includes(rol);
+  // Vouchers únicos que pagaron este gasto: permite a Importaciones/Logística ver y descargar la constancia bancaria PDF en modo solo lectura
+  const vouchersDelGasto = [];
+  const vouchersVistos = new Set();
+  for (const p of selectedGasto?.pagos_detalle || []) {
+    if (p.voucher_id && !vouchersVistos.has(p.voucher_id)) {
+      vouchersVistos.add(p.voucher_id);
+      vouchersDelGasto.push({
+        voucher_id: p.voucher_id,
+        banco_nombre: p.banco_nombre,
+        numero_operacion: p.numero_operacion,
+      });
+    }
+  }
   return (
     <section className="lg:col-span-7 flex flex-col bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl min-h-0">
       {!selectedGasto ? (
@@ -299,9 +312,21 @@ export default function DetalleGasto({
             key={`adj-gasto-${selectedGasto.id_gasto}`}
             entidadTipo={TIPO_ENTIDAD_ADJUNTO.GASTO}
             entidadId={selectedGasto.id_gasto}
-            puedeEditar={[ROL.SUPERADMIN, ROL.OPERACIONES, ROL.FINANZAS].includes(obtenerRol())}
+            puedeEditar={[ROL.SUPERADMIN, ROL.OPERACIONES, ROL.FINANZAS].includes(rol)}
             titulo="Factura / Comprobante Adjunto"
           />
+
+          {/* CONSTANCIAS BANCARIAS (VOUCHERS PDF) — SOLO LECTURA PARA IMPORTACIONES / LOGÍSTICA */}
+          {vouchersDelGasto.map((v) => (
+            <SeccionAdjuntos
+              key={`adj-voucher-gasto-${v.voucher_id}`}
+              entidadTipo={TIPO_ENTIDAD_ADJUNTO.VOUCHER}
+              entidadId={v.voucher_id}
+              puedeEditar={false}
+              titulo={`Constancia Bancaria de Pago · Voucher #${v.voucher_id}${v.banco_nombre ? ` (${v.banco_nombre} · Op. ${v.numero_operacion || 'S/N'})` : ''}`}
+              mensajeVacio="Tesorería aún no ha adjuntado el PDF o foto de este voucher bancario."
+            />
+          ))}
 
         </div>
       )}

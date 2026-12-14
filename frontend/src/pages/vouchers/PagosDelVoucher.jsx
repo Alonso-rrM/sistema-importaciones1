@@ -1,6 +1,7 @@
 /** Pagos financiados por un voucher, con la opción de reversar cada uno (el saldo vuelve al voucher). */
 import { useCallback, useState } from 'react';
-import { CreditCard, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { CreditCard, ExternalLink, Trash2 } from 'lucide-react';
 import api from '../../services/api';
 import useConsulta from '../../hooks/useConsulta';
 import ModalAnularPago from '../../components/ModalAnularPago';
@@ -9,6 +10,7 @@ import { MONEDA } from '../../constants';
 
 export default function PagosDelVoucher({ voucher, puedeReversar = false, onPagoReversado }) {
   const { avisar } = useInteraccion();
+  const navigate = useNavigate();
   const [pagoAReversar, setPagoAReversar] = useState(null);
   const idVoucher = voucher.id_voucher;
   const consultar = useCallback(
@@ -84,6 +86,18 @@ export default function PagosDelVoucher({ voucher, puedeReversar = false, onPago
                     </div>
                   )}
                 </div>
+
+                {pago.id_gasto && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/app/gastos?gasto_id=${pago.id_gasto}`)}
+                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-500/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                    title={`Abrir ficha completa del Gasto #${pago.id_gasto}`}
+                  >
+                    <ExternalLink size={12} className="shrink-0" />
+                    <span>Ver Gasto</span>
+                  </button>
+                )}
 
                 {puedeReversar && (
                   <button
