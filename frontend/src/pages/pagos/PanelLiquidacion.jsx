@@ -10,6 +10,7 @@ import api from '../../services/api';
 import useConsulta from '../../hooks/useConsulta';
 import SelectBuscable from '../../components/SelectBuscable';
 import InputNumero from '../../components/InputNumero';
+import InputFecha from '../../components/InputFecha';
 import SeccionAdjuntos from '../../components/SeccionAdjuntos';
 import { ESTADO_PAGO, MONEDA, TIPO_ENTIDAD_ADJUNTO } from '../../constants';
 import { avisoDeCarga, mensajeDeError, useInteraccion } from '../../context/interaccion';
@@ -511,12 +512,13 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
                   <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1">
                     Fecha Transferencia
                   </label>
-                  <input
-                    type="date"
+                  <InputFecha
+                    acento="morado"
+                    aria-label="Fecha de transferencia"
                     max={hoyLocalISO()}
                     value={form.fecha_pago}
-                    onChange={(e) => setForm({ ...form, fecha_pago: e.target.value })}
-                    className="w-full text-xs bg-slate-900 border border-slate-700 rounded-lg p-2 text-white focus:outline-none focus:border-purple-500"
+                    onChange={(valor) => setForm({ ...form, fecha_pago: valor })}
+                    className="text-xs bg-slate-900 border border-slate-700 rounded-lg p-2 text-white focus:outline-none"
                   />
                 </div>
               </div>

@@ -36,7 +36,7 @@ test('crear un voucher y eliminarlo con su motivo', async ({ page }) => {
   await elegirOpcion(page, 'Seleccionar importador...', 'IMPORTADORA E2E SAC');
   await page.getByPlaceholder('Ej. OP-987654').fill('OP-E2E-UI-9');
   await page.locator('form').getByPlaceholder('0.00').first().fill('500');
-  await page.locator('form input[type=date]').first().fill(new Date().toISOString().slice(0, 10));
+  await page.locator('form input[data-input-fecha]').first().fill(new Date().toISOString().slice(0, 10));
   await page.getByRole('button', { name: 'Guardar Voucher' }).click();
   await expect(page.getByText('OP-E2E-UI-9').first()).toBeVisible();
 

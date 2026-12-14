@@ -72,6 +72,7 @@ Frontend (`frontend/src/`):
 - `components/ModalBase.jsx`: portal compartido con apilamiento automático de `z-index` y pila global de `Escape` (evita colisiones entre modales y diálogos `[data-dialogo]`). `components/ModalAnularPago.jsx`: única forma de anular/reversar un pago; exporta `LARGO_MINIMO_MOTIVO`. `utils/reversion.js` avisa si la anulación le quitó el levante a una DAM.
 - `components/SelectBuscable.jsx`: wrapper de `react-select` (`unstyled` + `menuPortalTarget={document.body}` + `menuPlacement="auto"`, `acento="teal"|"morado"`) para evitar recortes en drawers y conflictos con el modo claro.
 - `components/InputNumero.jsx`: entrada numérica que bloquea rueda del mouse y teclas `e`/`+`/`-` para evitar cambios accidentales de montos.
+- `components/InputFecha.jsx`: selector de fecha personalizado con calendario en portal (español, selector limpio de mes/año, escritura `dd/mm/aaaa` o `aaaa-mm-dd`, sin recortes y con cierre aislado con `Escape`).
 - `utils/fechas.js`: helpers de fecha en zona horaria local (`fechaLocalISO`, `hoyLocalISO`, `parsearFechaUtc`, `formatearFechaHoraLocal`, `formatearFechaLocal`).
 - `utils/validaciones.js`: copia de `domain/validaciones.py` para avisar antes de enviar (`validarRuc`,
   `validarNumeroDam`, `validarComprobante`, `validarCda`, `validarDocumentoGasto`, `validarMonto`, `validarUsuario`,

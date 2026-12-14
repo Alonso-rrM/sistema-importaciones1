@@ -7,6 +7,7 @@ import { Banknote } from 'lucide-react';
 import api from '../../services/api';
 import ModalBase from '../../components/ModalBase';
 import InputNumero from '../../components/InputNumero';
+import InputFecha from '../../components/InputFecha';
 import ModalCrearProveedorRapido from '../../components/ModalCrearProveedorRapido';
 import { CATEGORIA_PROVEEDOR, CLASE_ADUANERA, MONEDA } from '../../constants';
 import { mensajeDeError, useInteraccion } from '../../context/interaccion';
@@ -206,12 +207,12 @@ export default function ModalNuevoGasto({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">F. Emisión</label>
-              <input
-                type="date"
+              <InputFecha
+                aria-label="Fecha de emisión"
                 max={hoyLocalISO()}
                 value={gasto.fecha_emision}
-                onChange={(e) => setGasto({ ...gasto, fecha_emision: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-700 text-slate-100 text-xs rounded p-2 focus:border-teal-500"
+                onChange={(valor) => setGasto({ ...gasto, fecha_emision: valor })}
+                className="bg-slate-950 border border-slate-700 text-slate-100 text-xs rounded p-2"
               />
             </div>
             <div>

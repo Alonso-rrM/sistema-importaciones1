@@ -3,9 +3,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ESTADO_PAGO, MONEDA, ROL } from '../constants';
-import { fechaLocalISO, parsearFechaUtc } from '../utils/fechas';
+import { fechaLocalISO, isoAVisual, parsearFechaUtc, parsearTextoFecha } from '../utils/fechas';
 import { tcEsValido } from '../utils/moneda';
 import InputNumero from '../components/InputNumero';
+import InputFecha from '../components/InputFecha';
 import ModalBase from '../components/ModalBase';
 import SelectBuscable from '../components/SelectBuscable';
 import RutaProtegida from '../components/RutaProtegida';
@@ -337,4 +338,57 @@ describe('Canasta de Pago por Lote Multi-Contenedor', () => {
     }
   });
 });
+
+describe('InputFecha (calendario personalizado en portal)', () => {
+  it('convierte fechas entre ISO y visual dd/mm/aaaa y valida fechas inexistentes', () => {
+    expect(isoAVisual('2026-09-13')).toBe('13/09/2026');
+    expect(parsearTextoFecha('13/09/2026')).toBe('2026-09-13');
+    expect(parsearTextoFecha('2026-09-13')).toBe('2026-09-13');
+    expect(parsearTextoFecha('31/02/2026')).toBeNull();
+  });
+
+  it('abre el calendario, elige un día respetando max y cierra solo el calendario con Escape', () => {
+    const onChange = vi.fn();
+    const cerrarModal = vi.fn();
+
+    render(
+      <ModalBase abierto onCerrar={cerrarModal}>
+        <InputFecha
+          aria-label="Fecha prueba"
+          value="2026-09-10"
+          max="2026-09-15"
+          onChange={onChange}
+        />
+      </ModalBase>,
+    );
+
+    const input = screen.getByLabelText('Fecha prueba');
+    expect(input).toHaveValue('10/09/2026');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir calendario' }));
+    expect(screen.getByRole('dialog', { name: 'Selector de fecha' })).toBeInTheDocument();
+
+    // El día 20 supera max="2026-09-15" y debe estar deshabilitado
+    const boton20 = screen.getAllByRole('button', { name: '20' })[0];
+    expect(boton20).toBeDisabled();
+
+    // Pulsar Escape cierra únicamente el calendario y deja abierto el modal padre
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Selector de fecha' })).not.toBeInTheDocument();
+    expect(cerrarModal).not.toHaveBeenCalled();
+
+    // Volver a abrir y seleccionar el día 12
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir calendario' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '12' })[0]);
+    expect(onChange).toHaveBeenCalledWith('2026-09-12');
+  });
+
+  it('acepta escritura directa ISO (compatibilidad con pegado y E2E)', () => {
+    const onChange = vi.fn();
+    render(<InputFecha aria-label="Fecha directa" value="" onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText('Fecha directa'), { target: { value: '2026-08-25' } });
+    expect(onChange).toHaveBeenCalledWith('2026-08-25');
+  });
+});
+
 

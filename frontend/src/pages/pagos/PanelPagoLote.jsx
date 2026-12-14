@@ -8,6 +8,7 @@ import api from '../../services/api';
 import useConsulta from '../../hooks/useConsulta';
 import SelectBuscable from '../../components/SelectBuscable';
 import InputNumero from '../../components/InputNumero';
+import InputFecha from '../../components/InputFecha';
 import { MONEDA } from '../../constants';
 import { avisoDeCarga, mensajeDeError, useInteraccion } from '../../context/interaccion';
 import { convertirMonedaExacta, restarMontosExactos, sumarMontosExactos, tcEsValido } from '../../utils/moneda';
@@ -262,12 +263,13 @@ export default function PanelPagoLote({
                 <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-1">
                   Fecha de Transferencia
                 </label>
-                <input
-                  type="date"
+                <InputFecha
+                  acento="morado"
+                  aria-label="Fecha de transferencia"
                   max={hoyLocalISO()}
                   value={fechaPago}
-                  onChange={(e) => setFechaPago(e.target.value)}
-                  className="w-full text-xs bg-slate-900 border border-slate-700 rounded-lg p-2 text-white focus:outline-none focus:border-purple-500"
+                  onChange={setFechaPago}
+                  className="text-xs bg-slate-900 border border-slate-700 rounded-lg p-2 text-white focus:outline-none"
                 />
               </div>
 

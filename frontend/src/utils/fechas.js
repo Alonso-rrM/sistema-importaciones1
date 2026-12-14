@@ -59,3 +59,37 @@ export function formatearFechaLocal(valor) {
     year: 'numeric',
   });
 }
+
+function esFechaCalendarioValida(anio, mes, dia) {
+  if (anio < 1900 || anio > 2100 || mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;
+  const d = new Date(anio, mes - 1, dia);
+  return d.getFullYear() === anio && d.getMonth() === mes - 1 && d.getDate() === dia;
+}
+
+/** Convierte 'YYYY-MM-DD' a 'DD/MM/YYYY' para mostrar en pantalla. */
+export function isoAVisual(iso) {
+  if (!iso || typeof iso !== 'string') return '';
+  const m = iso.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '';
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+/** Interpreta 'DD/MM/YYYY', 'DD-MM-YYYY' o 'YYYY-MM-DD' y devuelve 'YYYY-MM-DD' si es una fecha real. */
+export function parsearTextoFecha(texto) {
+  const limpio = String(texto || '').trim();
+  if (!limpio) return null;
+
+  const iso = limpio.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) {
+    const [, a, m, d] = iso;
+    return esFechaCalendarioValida(Number(a), Number(m), Number(d)) ? `${a}-${m}-${d}` : null;
+  }
+
+  const latam = limpio.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+  if (latam) {
+    const [, d, m, a] = latam;
+    return esFechaCalendarioValida(Number(a), Number(m), Number(d)) ? `${a}-${m}-${d}` : null;
+  }
+
+  return null;
+}

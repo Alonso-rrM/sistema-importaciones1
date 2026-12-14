@@ -85,7 +85,7 @@ test('un voucher con un monto mal escrito se avisa antes de enviarlo', async ({ 
   await elegirOpcion(page, 'Seleccionar importador...', 'IMPORTADORA E2E SAC');
   await page.getByPlaceholder('Ej. OP-987654').fill('OP-E2E-VAL-1');
   await page.locator('form').getByPlaceholder('0.00').first().fill('100.999');
-  await page.locator('form input[type=date]').first().fill(new Date().toISOString().slice(0, 10));
+  await page.locator('form input[data-input-fecha]').first().fill(new Date().toISOString().slice(0, 10));
   await page.getByRole('button', { name: 'Guardar Voucher' }).click();
   await esperarAviso(page, 'como máximo 2 decimales');
   const vouchers = (await api(page, 'GET', '/vouchers/', null)).data;
@@ -175,7 +175,7 @@ test('un Documento de Cobranza de proveedor nacional acepta su número libre y g
   await page.getByPlaceholder('Ej. F001-123456').fill('LIMA261100260');
   await page.locator('form').getByPlaceholder('0.00').first().fill('87');
   const emision = new Date(Date.now() - 40 * 86400000).toISOString().slice(0, 10);   // hace 40 días
-  await page.locator('form input[type=date]').first().fill(emision);
+  await page.locator('form input[data-input-fecha]').first().fill(emision);
   await page.getByRole('button', { name: 'Guardar Gasto' }).click();
   await expect(page.getByText('LIMA261100260').first()).toBeVisible();
   const respuesta = await api(page, 'GET', '/gastos/?antiguedad=MAS_DE_30_DIAS&limit=100');

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../services/api';
 import { Eye, Search, RotateCcw } from 'lucide-react';
 import ModalBase from './ModalBase';
+import InputFecha from './InputFecha';
 import { avisoDeCarga, useInteraccion } from '../context/interaccion';
 import { formatearFechaHoraLocal } from '../utils/fechas';
 
@@ -141,14 +142,24 @@ const BitacoraCambios = ({ onCount }) => {
           <span className="text-[10px] uppercase font-bold text-slate-500">Acción contiene</span>
           <input value={filtros.accion} onChange={e => setFiltros({ ...filtros, accion: e.target.value })} className={`${inputCls} w-44`} placeholder="ej. MODIFICACION, LEVANTE" />
         </label>
-        <label className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 w-36">
           <span className="text-[10px] uppercase font-bold text-slate-500">Desde</span>
-          <input type="date" value={filtros.fecha_desde} onChange={e => setFiltros({ ...filtros, fecha_desde: e.target.value })} className={inputCls} />
-        </label>
-        <label className="flex flex-col gap-1">
+          <InputFecha
+            aria-label="Fecha desde"
+            value={filtros.fecha_desde}
+            onChange={(valor) => setFiltros({ ...filtros, fecha_desde: valor })}
+            className={inputCls}
+          />
+        </div>
+        <div className="flex flex-col gap-1 w-36">
           <span className="text-[10px] uppercase font-bold text-slate-500">Hasta</span>
-          <input type="date" value={filtros.fecha_hasta} onChange={e => setFiltros({ ...filtros, fecha_hasta: e.target.value })} className={inputCls} />
-        </label>
+          <InputFecha
+            aria-label="Fecha hasta"
+            value={filtros.fecha_hasta}
+            onChange={(valor) => setFiltros({ ...filtros, fecha_hasta: valor })}
+            className={inputCls}
+          />
+        </div>
         <button type="submit" className="px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5">
           <Search size={13} /> Buscar
         </button>

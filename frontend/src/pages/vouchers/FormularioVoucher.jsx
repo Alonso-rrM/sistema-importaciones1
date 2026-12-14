@@ -2,6 +2,7 @@
 import { Lock, Pencil } from 'lucide-react';
 import SelectBuscable from '../../components/SelectBuscable';
 import InputNumero from '../../components/InputNumero';
+import InputFecha from '../../components/InputFecha';
 import { MONEDA } from '../../constants';
 import { hoyLocalISO } from '../../utils/fechas';
 
@@ -106,14 +107,16 @@ export default function FormularioVoucher({
           <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
             Fecha de Transferencia / Depósito *
           </label>
-          <input
-            type="date"
-            required
-            max={hoyLocalISO()}
-            value={formData.fecha_transferencia}
-            onChange={(e) => setFormData({ ...formData, fecha_transferencia: e.target.value })}
-            className="w-full sm:w-1/3 text-xs bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white focus:outline-none focus:border-teal-500"
-          />
+          <div className="w-full sm:w-1/3">
+            <InputFecha
+              aria-label="Fecha de transferencia o depósito"
+              required
+              max={hoyLocalISO()}
+              value={formData.fecha_transferencia}
+              onChange={(valor) => setFormData({ ...formData, fecha_transferencia: valor })}
+              className="text-xs bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white focus:outline-none"
+            />
+          </div>
         </div>
       </div>
 

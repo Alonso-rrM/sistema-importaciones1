@@ -1,5 +1,6 @@
 /** Formulario del expediente: identificación, fechas, valores y régimen, actores y destino. */
 import InputNumero from '../../components/InputNumero';
+import InputFecha from '../../components/InputFecha';
 import { STATUS_LLEGADA, TIPO_VALOR } from '../../constants';
 
 export default function FormularioExpediente({
@@ -40,16 +41,34 @@ export default function FormularioExpediente({
         <div className="bg-slate-800/30 border border-slate-700 rounded-lg p-4 space-y-3">
           <h3 className="text-xs font-bold uppercase tracking-wider text-teal-400 border-b border-slate-700/80 pb-1.5">2. Fechas Operativas</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div><label className="block text-[10px] font-bold text-slate-400 mb-1">F. Embarque</label><input type="date" value={formData.fecha_embarque} onChange={e => handleFormChange('fecha_embarque', e.target.value)} disabled={isReadOnly} className="w-full bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60" /></div>
-            <div><label className="block text-[10px] font-bold text-slate-400 mb-1">F. Arribo</label><input type="date" value={formData.fecha_arribo} onChange={e => handleFormChange('fecha_arribo', e.target.value)} disabled={isReadOnly} className="w-full bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60" /></div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 mb-1">F. Embarque</label>
+              <InputFecha
+                aria-label="Fecha de embarque"
+                value={formData.fecha_embarque}
+                onChange={(valor) => handleFormChange('fecha_embarque', valor)}
+                disabled={isReadOnly}
+                className="bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-400 mb-1">F. Arribo</label>
+              <InputFecha
+                aria-label="Fecha de arribo"
+                value={formData.fecha_arribo}
+                onChange={(valor) => handleFormChange('fecha_arribo', valor)}
+                disabled={isReadOnly}
+                className="bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60"
+              />
+            </div>
             <div>
               <label className="block text-[10px] font-bold text-slate-400 mb-1">F. Rec. Almacén</label>
-              <input
-                type="date"
+              <InputFecha
+                aria-label="Fecha de recepción en almacén"
                 value={formData.fecha_recepcion_almacen}
-                onChange={e => handleFormChange('fecha_recepcion_almacen', e.target.value)}
+                onChange={(valor) => handleFormChange('fecha_recepcion_almacen', valor)}
                 disabled={isReadOnly || formData.status_llegada !== STATUS_LLEGADA.EN_ALMACEN}
-                className="w-full bg-slate-900 border border-slate-600 focus:border-teal-500 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60"
+                className="bg-slate-900 border border-slate-600 text-slate-100 text-xs rounded px-2.5 py-2 disabled:opacity-60"
               />
             </div>
           </div>

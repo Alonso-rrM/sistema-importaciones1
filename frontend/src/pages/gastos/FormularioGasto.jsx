@@ -5,6 +5,7 @@
 import { useEffect, useEffectEvent } from 'react';
 import SelectBuscable from '../../components/SelectBuscable';
 import InputNumero from '../../components/InputNumero';
+import InputFecha from '../../components/InputFecha';
 import { ESTADO_PAGO, MONEDA } from '../../constants';
 import { hoyLocalISO } from '../../utils/fechas';
 
@@ -222,13 +223,13 @@ export default function FormularioGasto({
                 <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
                   F. Emisión Documento
                 </label>
-                <input
-                  type="date"
+                <InputFecha
+                  aria-label="Fecha de emisión"
                   max={hoyLocalISO()}
                   disabled={camposBloqueados}
                   value={form.fecha_emision}
-                  onChange={(e) => setForm({ ...form, fecha_emision: e.target.value })}
-                  className="w-full text-xs bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-white disabled:opacity-60 focus:outline-none focus:border-teal-500"
+                  onChange={(valor) => setForm({ ...form, fecha_emision: valor })}
+                  className="text-xs bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-white disabled:opacity-60 focus:outline-none"
                 />
               </div>
 
