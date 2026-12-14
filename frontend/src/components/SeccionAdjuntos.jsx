@@ -4,9 +4,10 @@
  * usando la sesión autenticada y eliminarlos con confirmación.
  */
 import { useCallback, useRef, useState } from 'react';
-import { ExternalLink, FileText, Image as ImageIcon, Paperclip, Trash2, Upload } from 'lucide-react';
+import { Download, Eye, FileText, Image as ImageIcon, Paperclip, Trash2, Upload } from 'lucide-react';
 import api from '../services/api';
 import useConsulta from '../hooks/useConsulta';
+import ModalVisorAdjunto from './ModalVisorAdjunto';
 import { avisoDeCarga, mensajeDeError, useInteraccion } from '../context/interaccion';
 
 const LIMITE_MB = 5;
@@ -29,6 +30,7 @@ export default function SeccionAdjuntos({
   const { avisar, confirmar } = useInteraccion();
   const inputRef = useRef(null);
   const [subiendo, setSubiendo] = useState(false);
+  const [adjuntoVisto, setAdjuntoVisto] = useState(null);
 
   const consultar = useCallback(
     (signal) => api.get(`/adjuntos/${entidadTipo}/${entidadId}`, { signal }).then((r) => r.data || []),
@@ -65,29 +67,19 @@ export default function SeccionAdjuntos({
     }
   };
 
-  const handleAbrir = async (adj) => {
-    // Abrir la pestaña síncronamente dentro del clic evita el bloqueador de pop-ups; se anula opener por seguridad.
-    const pestana = window.open('', '_blank');
-    if (pestana) pestana.opener = null;
+  const handleDescargar = async (adj) => {
     try {
       const res = await api.get(`/adjuntos/${adj.id_adjunto}/archivo`, { responseType: 'blob' });
       const url = URL.createObjectURL(res.data);
-      if (pestana) {
-        pestana.location.href = url;
-      } else {
-        const enlace = document.createElement('a');
-        enlace.href = url;
-        enlace.target = '_blank';
-        enlace.rel = 'noopener noreferrer';
-        enlace.download = adj.nombre_original || 'adjunto';
-        document.body.appendChild(enlace);
-        enlace.click();
-        enlace.remove();
-      }
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = adj.nombre_original || 'adjunto';
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
     } catch (error) {
-      if (pestana && !pestana.closed) pestana.close();
-      avisar(`No se pudo abrir el archivo: ${mensajeDeError(error)}`, 'error');
+      avisar(`No se pudo descargar el archivo: ${mensajeDeError(error)}`, 'error');
     }
   };
 
@@ -174,12 +166,21 @@ export default function SeccionAdjuntos({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => handleAbrir(adj)}
+                    onClick={() => setAdjuntoVisto(adj)}
                     className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-teal-300 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                    title="Abrir comprobante en nueva pestaña"
+                    title="Ver comprobante en el visor integrado"
                   >
-                    <ExternalLink size={12} />
-                    <span>Abrir</span>
+                    <Eye size={12} />
+                    <span>Ver</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDescargar(adj)}
+                    className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+                    title={`Descargar ${adj.nombre_original}`}
+                    aria-label={`Descargar ${adj.nombre_original}`}
+                  >
+                    <Download size={12} />
                   </button>
                   {puedeEditar && (
                     <button
@@ -197,6 +198,8 @@ export default function SeccionAdjuntos({
           })}
         </ul>
       )}
+
+      <ModalVisorAdjunto adjunto={adjuntoVisto} onCerrar={() => setAdjuntoVisto(null)} />
     </div>
   );
 }

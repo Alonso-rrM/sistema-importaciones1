@@ -1,14 +1,16 @@
 /** Pestañas con las DAMs y los gastos del expediente, con accesos a registrar, ver detalle y pagar. */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CreditCard, ExternalLink } from 'lucide-react';
+import { CreditCard, FileText } from 'lucide-react';
 import { CANAL_CONTROL, ESTADO_DAM, ESTADO_PAGO } from '../../constants';
+import ModalAdjuntosGasto from './ModalAdjuntosGasto';
 
 const PESTANA = Object.freeze({ DAMS: 'DAMS', GASTOS: 'GASTOS' });
 
 export default function RelacionesExpediente({ damsVinculadas, gastosVinculados, isLoadingSub, onNuevaDam, onNuevoGasto }) {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState(PESTANA.DAMS);
+  const [gastoAdjuntos, setGastoAdjuntos] = useState(null);
   return (
     <div className="bg-slate-900 border border-slate-700 rounded-lg overflow-hidden flex flex-col mt-4">
       <div className="flex items-center justify-between border-b border-slate-700 bg-slate-800/80 px-2 pt-1">
@@ -131,12 +133,12 @@ export default function RelacionesExpediente({ damsVinculadas, gastosVinculados,
                         <div className="inline-flex items-center justify-center gap-1.5">
                           <button
                             type="button"
-                            onClick={(e) => { e.stopPropagation(); navigate(`/app/gastos?gasto_id=${g.id_gasto}`); }}
+                            onClick={(e) => { e.stopPropagation(); setGastoAdjuntos(g); }}
                             className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold rounded border border-teal-500/40 bg-teal-500/10 hover:bg-teal-500/20 text-teal-300 cursor-pointer"
-                            title="Ver ficha del gasto, factura y constancia PDF del pago"
+                            title="Abrir comprobantes PDF del gasto y sus constancias de pago"
                           >
-                            <ExternalLink size={11} className="shrink-0" />
-                            <span>Ver / PDF</span>
+                            <FileText size={11} className="shrink-0" />
+                            <span>PDF</span>
                           </button>
                           {g.estado_pago !== ESTADO_PAGO.PAGADO && (
                             <button
@@ -159,6 +161,7 @@ export default function RelacionesExpediente({ damsVinculadas, gastosVinculados,
           </>
         )}
       </div>
+      <ModalAdjuntosGasto gasto={gastoAdjuntos} onCerrar={() => setGastoAdjuntos(null)} />
     </div>
   );
 }
