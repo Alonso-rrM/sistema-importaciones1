@@ -64,15 +64,17 @@ export default function ModalAdjuntosGasto({ gasto, onCerrar }) {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => { onCerrar(); navigate(`/app/gastos?gasto_id=${gasto.id_gasto}`); }}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            title="Abrir la ficha completa en el módulo de Gastos"
-          >
-            <ExternalLink size={12} />
-            <span className="hidden sm:inline">Ir a Gastos</span>
-          </button>
+          {idRol === ROL.SUPERADMIN && (
+            <button
+              type="button"
+              onClick={() => { onCerrar(); navigate(`/app/gastos?gasto_id=${gasto.id_gasto}`); }}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              title="Abrir la ficha completa en el módulo de Gastos"
+            >
+              <ExternalLink size={12} />
+              <span className="hidden sm:inline">Ir a Gastos</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onCerrar}
