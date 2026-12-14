@@ -1,6 +1,6 @@
 // Agencias de aduana como grupos de RUC, y sus RUC primero al registrar un gasto del expediente.
 import { test, expect } from '@playwright/test';
-import { api, esperarAviso, iniciarSesion, responderDialogo, vigilarErrores } from './ayudas.js';
+import { api, elegirOpcion, esperarAviso, iniciarSesion, responderDialogo, vigilarErrores } from './ayudas.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -44,15 +44,15 @@ test('al registrar un gasto, los RUC de la agencia del expediente aparecen prime
   await iniciarSesion(page);
   await page.goto('/app/gastos');
   await page.getByRole('button', { name: 'Nuevo Gasto' }).first().click();
-  const control = (texto) => page.locator('div[class*="control"]', { has: page.getByText(texto, { exact: true }) }).first();
-  await control('Seleccione la DAM vinculada...').locator('input').focus();
-  await page.keyboard.type('118-2026-10-000001');
-  await page.keyboard.press('Enter');                                   // DAM del expediente GF-E2E-1 (AGENCIA E2E)
-  await control('Seleccione proveedor con RUC...').locator('input').focus();
+  await elegirOpcion(page, 'Seleccione la DAM vinculada...', '118-2026-10-000001'); // DAM del expediente GF-E2E-1 (AGENCIA E2E)
+  const controlProveedor = page.locator('div[class*="control"]', {
+    has: page.getByText('Seleccione proveedor con RUC...', { exact: true }),
+  }).first();
+  await controlProveedor.locator('input').focus();
   await page.keyboard.press('ArrowDown');
-  const menu = page.locator('div[class*="menu"]').first();
+  const menu = page.getByRole('listbox').first();
   await expect(menu.getByText('RUC de la agencia de aduanas del expediente')).toBeVisible();
-  const primera = menu.locator('div[class*="option"]').first();
+  const primera = menu.getByRole('option').first();
   await expect(primera).toContainText(/AGENCIA E2E/);
   expect(errores).toEqual([]);
 });
