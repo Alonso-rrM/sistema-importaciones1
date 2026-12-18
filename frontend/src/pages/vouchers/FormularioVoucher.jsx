@@ -1,14 +1,24 @@
 /** Formulario de alta / modificación de un voucher (depósito bancario). */
-import { Lock, Pencil } from 'lucide-react';
+import { Banknote, Building, Landmark, Lock, Pencil, Sparkles } from 'lucide-react';
 import SelectBuscable from '../../components/SelectBuscable';
 import InputNumero from '../../components/InputNumero';
 import InputFecha from '../../components/InputFecha';
-import { MONEDA } from '../../constants';
+import { FORMA_PAGO_VOUCHER, MONEDA } from '../../constants';
 import { hoyLocalISO } from '../../utils/fechas';
+import { esPagoPresencial, generarReferenciaTicket, OPCIONES_FORMA_PAGO } from './formaPago';
+
+const ICONOS_FORMA_PAGO = {
+  [FORMA_PAGO_VOUCHER.TRANSFERENCIA]: Landmark,
+  [FORMA_PAGO_VOUCHER.VENTANILLA_EFECTIVO]: Banknote,
+  [FORMA_PAGO_VOUCHER.AGENTE_BANCARIO]: Building,
+};
 
 export default function FormularioVoucher({
   formData, setFormData, viewMode, isGuardando, handleGuardar, handleCancelarEdicion, opcionesBancos, opcionesImportadores, tienePagos,
 }) {
+  const formaPagoActual = formData.forma_pago || FORMA_PAGO_VOUCHER.TRANSFERENCIA;
+  const esPresencial = esPagoPresencial(formaPagoActual);
+
   return (
     <form noValidate onSubmit={handleGuardar} className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 space-y-4">
       <div className="flex items-center justify-between pb-3 border-b border-slate-800">
@@ -26,6 +36,34 @@ export default function FormularioVoucher({
       )}
 
       <div className="space-y-4">
+        {/* MEDIO / FORMA DE PAGO */}
+        <div>
+          <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
+            Medio / Forma de Pago *
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {OPCIONES_FORMA_PAGO.map((op) => {
+              const Icono = ICONOS_FORMA_PAGO[op.value] || Landmark;
+              const activo = formaPagoActual === op.value;
+              return (
+                <button
+                  key={op.value}
+                  type="button"
+                  onClick={() => setFormData({ ...formData, forma_pago: op.value })}
+                  className={`px-3 py-2 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    activo
+                      ? 'bg-teal-600/20 border-teal-500 text-teal-300 shadow-sm'
+                      : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200 hover:border-slate-600'
+                  }`}
+                >
+                  <Icono size={14} className="shrink-0" />
+                  <span>{op.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
@@ -59,17 +97,38 @@ export default function FormularioVoucher({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
-            <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
-              N° de Operación Bancaria *
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide">
+                {esPresencial ? 'N° Póliza / C.D.A. / Ref. *' : 'N° de Operación Bancaria *'}
+              </label>
+              {esPresencial && (
+                <button
+                  type="button"
+                  onClick={() => setFormData({
+                    ...formData,
+                    numero_operacion: generarReferenciaTicket(formaPagoActual, formData.fecha_transferencia),
+                  })}
+                  className="text-[10px] font-semibold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 cursor-pointer"
+                  title="Genera una referencia automática si el ticket no trae código"
+                >
+                  <Sparkles size={11} className="shrink-0" />
+                  <span>Generar ref.</span>
+                </button>
+              )}
+            </div>
             <input
               type="text"
               required
               value={formData.numero_operacion}
               onChange={e => setFormData({ ...formData, numero_operacion: e.target.value })}
-              placeholder="Ej. OP-987654"
+              placeholder={esPresencial ? 'Ej. 118202610596366802' : 'Ej. OP-987654'}
               className="w-full text-xs font-mono bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white focus:outline-none focus:border-teal-500"
             />
+            {esPresencial && (
+              <p className="text-[10px] text-slate-400 mt-1 leading-snug">
+                Si el ticket no trae N° de operación, ingrese el N° de Póliza/OMC (C.D.A.) o use «Generar ref.».
+              </p>
+            )}
           </div>
 
           <div>

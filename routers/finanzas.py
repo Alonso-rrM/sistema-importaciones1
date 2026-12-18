@@ -28,6 +28,7 @@ from constantes import (
     EstadoDocumentario,
     EstadoPago,
     EstadoRegistro,
+    FormaPagoVoucher,
     ROLES_FINANZAS,
     ROLES_OPERACIONES,
     ROLES_OPERACIONES_Y_FINANZAS,
@@ -669,6 +670,7 @@ def crear_voucher(voucher: schemas.VoucherBancarioCreate, db: Session = Depends(
         banco_id=voucher.banco_id,
         id_importador=voucher.id_importador,
         numero_operacion=voucher.numero_operacion,
+        forma_pago=voucher.forma_pago,
         monto_total=voucher.monto_total,
         saldo_disponible=voucher.monto_total, # Saldo inicial = Monto total
         moneda=voucher.moneda,
@@ -686,7 +688,8 @@ def listar_vouchers(
     search: Optional[str] = None,
     saldo_mayor_cero: bool = False, 
     saldo_cero: bool = False,
-    id_importador: Optional[int] = None, 
+    id_importador: Optional[int] = None,
+    forma_pago: Optional[FormaPagoVoucher] = None,
     db: Session = Depends(get_db), 
     current_user: models.Usuario = Depends(get_current_user)
 ):
@@ -697,6 +700,8 @@ def listar_vouchers(
         filtros.append(models.VoucherBancario.saldo_disponible <= 0)
     if id_importador is not None:
         filtros.append(models.VoucherBancario.id_importador == id_importador)
+    if forma_pago is not None:
+        filtros.append(models.VoucherBancario.forma_pago == forma_pago)
     if search:
         filtros.append(models.VoucherBancario.numero_operacion.ilike(f"%{search}%"))
 
@@ -797,6 +802,7 @@ def eliminar_voucher(id_voucher: int, req: schemas.EliminacionRequest, db: Sessi
     datos = {c.name: getattr(voucher, c.name) for c in voucher.__table__.columns if c.name in cols_respaldo}
     snapshot = {
         "Banco": getattr(voucher.banco_rel, "nombre", "N/A") if voucher.banco_rel else "N/A",
+        "Forma de Pago": voucher.forma_pago or FormaPagoVoucher.TRANSFERENCIA,
         "Numero Operacion": voucher.numero_operacion,
         "Importador": getattr(voucher.importador_rel, "nombre", "N/A") if voucher.importador_rel else "N/A"
     }

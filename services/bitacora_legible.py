@@ -80,7 +80,8 @@ ETIQUETAS_CAMPOS = {
     "es_ajuste_sistema": "Ajuste Automático (ZD)",
     "fecha_pago": "Fecha de Pago",
     # Voucher (VoucherBancario)
-    "numero_operacion": "N° de Operación",
+    "numero_operacion": "N° de Operación / Ref.",
+    "forma_pago": "Forma de Pago",
     "monto_total": "Monto Total",
     "saldo_disponible": "Saldo Disponible",
     "fecha_transferencia": "Fecha de Transferencia",
@@ -134,7 +135,7 @@ CAMPOS_MONTO_2DEC = {
 
 ORDEN_PREFERIDO_CAMPOS = [
     "numero_factura", "n_cont_fisico", "numero_de_dam", "id_dam", "id_maestro", "contenedor",
-    "id_concepto", "id_gasto", "voucher_id", "id_voucher", "numero_operacion", "banco_id", "id_banco",
+    "id_concepto", "id_gasto", "voucher_id", "id_voucher", "forma_pago", "numero_operacion", "banco_id", "id_banco",
     "id_importador", "id_proveedor", "id_agente", "id_almacen",
     "id_tipo_doc", "numero_documento",
     "moneda", "monto_original", "importe", "monto_moneda_origen", "monto_total", "saldo_disponible",

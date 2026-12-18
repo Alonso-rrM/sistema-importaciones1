@@ -18,6 +18,7 @@ import { convertirMonedaExacta, restarMontosExactos, tcEsValido } from '../../ut
 import { hoyLocalISO } from '../../utils/fechas';
 import { validarMonto } from '../../utils/validaciones';
 import { nuevaClaveIdempotencia } from '../../utils/idempotencia';
+import { etiquetaVoucherSelector } from '../vouchers/formaPago';
 
 function saldoTextoGasto(gasto) {
   const saldo = parseFloat(gasto?.saldo_pendiente ?? gasto?.monto_original ?? 0);
@@ -55,7 +56,7 @@ export default function PanelLiquidacion({ gasto: selectedGasto, bancos, tcSuger
     const nombresBancos = Object.fromEntries(bancos.map((b) => [b.id_banco, b.nombre]));
     return (res.data?.data || []).map((v) => ({
       value: v.id_voucher,
-      label: `${nombresBancos[v.banco_id] || 'Banco'} · Op: ${v.numero_operacion} (Saldo: ${v.moneda} ${parseFloat(v.saldo_disponible).toFixed(2)})`,
+      label: etiquetaVoucherSelector(nombresBancos[v.banco_id], v),
       voucher: v,
     }));
   }, [idImportador, bancos]);

@@ -164,6 +164,13 @@ class TipoEntidadAdjunto(StrEnum):
     VOUCHER = "VOUCHER"
 
 
+class FormaPagoVoucher(StrEnum):
+    """Medio de pago con que se realizó el depósito o abono del voucher (vouchers_bancarios.forma_pago)."""
+    TRANSFERENCIA = "TRANSFERENCIA"
+    VENTANILLA_EFECTIVO = "VENTANILLA_EFECTIVO"
+    AGENTE_BANCARIO = "AGENTE_BANCARIO"
+
+
 # ----------------------------------------------------------------------------------------------
 # Bitácora: eventos de negocio registrados explícitamente (audit_logs.accion)
 # ----------------------------------------------------------------------------------------------

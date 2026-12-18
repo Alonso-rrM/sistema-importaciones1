@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { CATEGORIA_PROVEEDOR, MONEDA, ROL, STATUS_LLEGADA } from '../constants';
+import { CATEGORIA_PROVEEDOR, FORMA_PAGO_VOUCHER, MONEDA, ROL, STATUS_LLEGADA } from '../constants';
 import api from '../services/api';
 import ModalVisorAdjunto from '../components/ModalVisorAdjunto';
+import FormularioVoucher from '../pages/vouchers/FormularioVoucher';
 import EncabezadoPagos from '../pages/pagos/EncabezadoPagos';
 import CockpitEjecutivo from '../pages/reportes/CockpitEjecutivo';
 import PanelAlertasOperativas from '../pages/reportes/PanelAlertasOperativas';
@@ -209,5 +210,57 @@ describe('ModalVisorAdjunto', () => {
       spyCreate.mockRestore();
       spyRevoke.mockRestore();
     }
+  });
+});
+
+describe('FormularioVoucher (medio / forma de pago)', () => {
+  it('cambia a Ventanilla (Efectivo) y permite generar referencia automática para tickets sin N° de operación', () => {
+    let estado = {
+      banco_id: 1,
+      id_importador: 1,
+      numero_operacion: '',
+      forma_pago: FORMA_PAGO_VOUCHER.TRANSFERENCIA,
+      monto_total: '4412.00',
+      moneda: MONEDA.USD,
+      fecha_transferencia: '2026-12-18',
+    };
+    const setFormData = vi.fn((nuevo) => { estado = nuevo; });
+
+    const { rerender } = render(
+      <FormularioVoucher
+        formData={estado}
+        setFormData={setFormData}
+        viewMode="NUEVO"
+        isGuardando={false}
+        handleGuardar={vi.fn()}
+        handleCancelarEdicion={vi.fn()}
+        opcionesBancos={[{ value: 1, label: 'SCOTIABANK' }]}
+        opcionesImportadores={[{ value: 1, label: 'T-IMPORTA PERU SAC' }]}
+        tienePagos={false}
+      />,
+    );
+
+    expect(screen.getByText('N° de Operación Bancaria *')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Ventanilla \(Efectivo\)/i }));
+    expect(estado.forma_pago).toBe(FORMA_PAGO_VOUCHER.VENTANILLA_EFECTIVO);
+
+    rerender(
+      <FormularioVoucher
+        formData={estado}
+        setFormData={setFormData}
+        viewMode="NUEVO"
+        isGuardando={false}
+        handleGuardar={vi.fn()}
+        handleCancelarEdicion={vi.fn()}
+        opcionesBancos={[{ value: 1, label: 'SCOTIABANK' }]}
+        opcionesImportadores={[{ value: 1, label: 'T-IMPORTA PERU SAC' }]}
+        tienePagos={false}
+      />,
+    );
+
+    expect(screen.getByText('N° Póliza / C.D.A. / Ref. *')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Generar ref\./i }));
+    expect(estado.numero_operacion).toMatch(/^EFEC-20261218-\d{6}$/);
   });
 });

@@ -40,6 +40,7 @@ VALORES_ESPERADOS = {
     "TramoAntiguedad": ["HASTA_7_DIAS", "DE_8_A_30_DIAS", "MAS_DE_30_DIAS"],
     "TipoGasto": ["FIJO_DESPACHO", "POST_LEVANTE", "EXTRAORDINARIO"],
     "TipoEntidadAdjunto": ["GASTO", "VOUCHER"],
+    "FormaPagoVoucher": ["TRANSFERENCIA", "VENTANILLA_EFECTIVO", "AGENTE_BANCARIO"],
     "AccionAuditoria": [
         "CREACION GASTO", "CREACION PAGO", "EDICION FECHA PAGO", "REGISTRO TIPO CAMBIO", "CORRECCION TIPO CAMBIO",
         "CAMBIO ESTADO DAM", "REVERSION AUTOMATICA DAM", "AUTORIZACION LEVANTE", "DESBLOQUEO LEVANTE", "LOGIN FALLIDO",
@@ -152,6 +153,7 @@ def test_las_constantes_del_frontend_son_identicas_a_las_del_backend():
         "STATUS_LLEGADA": C.StatusLlegada, "CANAL_CONTROL": C.CanalControl, "ESTADO_DAM": C.EstadoDam,
         "CATEGORIA_PROVEEDOR": C.CategoriaProveedor, "TIPO_GASTO": C.TipoGasto,
         "TIPO_ENTIDAD_ADJUNTO": C.TipoEntidadAdjunto,
+        "FORMA_PAGO_VOUCHER": C.FormaPagoVoucher,
         "CLASE_ADUANERA": C.ClaseAduanera, "TRAMO_ANTIGUEDAD": C.TramoAntiguedad,
     }
     frontend = _constantes_frontend()

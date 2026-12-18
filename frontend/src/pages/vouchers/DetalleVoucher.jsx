@@ -1,10 +1,11 @@
 /** Panel derecho de Vouchers: cabecera, KPIs financieros, detalle con pagos vinculados o formulario. */
 import { AlertTriangle, Banknote, FileText, Pencil, Plus, Ticket, Trash2 } from 'lucide-react';
-import { MONEDA, TIPO_ENTIDAD_ADJUNTO } from '../../constants';
+import { FORMA_PAGO_VOUCHER, MONEDA, TIPO_ENTIDAD_ADJUNTO } from '../../constants';
 import SeccionAdjuntos from '../../components/SeccionAdjuntos';
 import { restarMontosExactos } from '../../utils/moneda';
 import FormularioVoucher from './FormularioVoucher';
 import PagosDelVoucher from './PagosDelVoucher';
+import { esPagoPresencial, infoFormaPago } from './formaPago';
 
 export default function DetalleVoucher({
   selectedVoucher,
@@ -58,13 +59,24 @@ export default function DetalleVoucher({
                   {viewMode === 'NUEVO' ? 'Nuevo Depósito Bancario' : `Voucher #${selectedVoucher?.id_voucher} · ${bancoSeleccionadoNombre}`}
                 </h2>
                 {viewMode !== 'NUEVO' && (
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                    parseFloat(selectedVoucher?.saldo_disponible || 0) > 0.009
-                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                      : 'bg-rose-500/10 text-rose-400 border-rose-500/30'
-                  }`}>
-                    {parseFloat(selectedVoucher?.saldo_disponible || 0) > 0.009 ? 'DISPONIBLE' : 'AGOTADO'}
-                  </span>
+                  <>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      parseFloat(selectedVoucher?.saldo_disponible || 0) > 0.009
+                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                        : 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                    }`}>
+                      {parseFloat(selectedVoucher?.saldo_disponible || 0) > 0.009 ? 'DISPONIBLE' : 'AGOTADO'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      selectedVoucher?.forma_pago === FORMA_PAGO_VOUCHER.VENTANILLA_EFECTIVO
+                        ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                        : selectedVoucher?.forma_pago === FORMA_PAGO_VOUCHER.AGENTE_BANCARIO
+                          ? 'bg-sky-500/10 text-sky-300 border-sky-500/30'
+                          : 'bg-slate-800 text-slate-300 border-slate-700'
+                    }`}>
+                      {infoFormaPago(selectedVoucher?.forma_pago).label}
+                    </span>
+                  </>
                 )}
               </div>
 
@@ -98,7 +110,9 @@ export default function DetalleVoucher({
             {viewMode !== 'NUEVO' && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs pt-1 border-t border-slate-800/80">
                 <div>
-                  <span className="text-slate-500 text-[10px] uppercase font-bold block">N° Operación</span>
+                  <span className="text-slate-500 text-[10px] uppercase font-bold block">
+                    {esPagoPresencial(selectedVoucher?.forma_pago) ? 'N° Póliza / C.D.A. / Ref.' : 'N° Operación'}
+                  </span>
                   <span className="font-mono text-teal-400 font-bold">{selectedVoucher?.numero_operacion}</span>
                 </div>
                 <div>
