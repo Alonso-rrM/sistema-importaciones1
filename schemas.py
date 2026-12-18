@@ -15,6 +15,7 @@ from constantes import (
     EstadoLevante,
     EstadoPago,
     EstadoRegistro,
+    FormaPagoVoucher,
     Moneda,
     Rol,
     StatusLlegada,
@@ -222,12 +223,14 @@ class VoucherBancarioBase(BaseModel):
     banco_id: int
     id_importador: int
     numero_operacion: str
+    forma_pago: str = FormaPagoVoucher.TRANSFERENCIA
     monto_total: Decimal
     moneda: str  # 'USD' o 'PEN'
     fecha_transferencia: date
 
 class VoucherBancarioCreate(VoucherBancarioBase):
     numero_operacion: Annotated[TextoObligatorio, Field(max_length=100)]
+    forma_pago: FormaPagoVoucher = FormaPagoVoucher.TRANSFERENCIA
     monto_total: MontoPositivo
     moneda: Moneda
 
@@ -235,6 +238,7 @@ class VoucherBancarioUpdate(BaseModel):
     banco_id: int | None = None
     id_importador: int | None = None
     numero_operacion: Optional[Annotated[TextoObligatorio, Field(max_length=100)]] = None
+    forma_pago: FormaPagoVoucher | None = None
     monto_total: Decimal | None = Field(default=None, gt=0, max_digits=15, decimal_places=2)
     saldo_disponible: Decimal | None = None
     moneda: Moneda | None = None

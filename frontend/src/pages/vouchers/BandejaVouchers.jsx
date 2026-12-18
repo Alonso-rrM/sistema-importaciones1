@@ -2,11 +2,12 @@
 import { Building2, Search } from 'lucide-react';
 import Paginador from '../../components/Paginador';
 import { FILTRO_SALDO } from './filtros';
-import { MONEDA } from '../../constants';
+import { FORMA_PAGO_VOUCHER, MONEDA } from '../../constants';
+import { esPagoPresencial, infoFormaPago, OPCIONES_FORMA_PAGO } from './formaPago';
 
 export default function BandejaVouchers({
   vouchers, isLoading, selectedId, handleSelect, opcionesBancos, opcionesImportadores,
-  searchTerm, setSearchTerm, filtroSaldo, setFiltroSaldo,
+  searchTerm, setSearchTerm, filtroSaldo, setFiltroSaldo, filtroFormaPago, setFiltroFormaPago,
   page, setPage, limit, setLimit, totalPages, totalRegistros,
 }) {
   return (
@@ -18,7 +19,7 @@ export default function BandejaVouchers({
             type="text"
             value={searchTerm}
             onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
-            placeholder="Buscar por Nº de Operación..."
+            placeholder="Buscar por Nº de Operación / Póliza..."
             className="w-full pl-9 pr-4 py-2 text-xs bg-slate-950 border border-slate-700 rounded-lg text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-teal-500 focus:border-teal-500 transition-all"
           />
           <span className="absolute inset-y-0 left-3 flex items-center text-slate-400 text-xs">
@@ -63,6 +64,18 @@ export default function BandejaVouchers({
           >
             Agotados{filtroSaldo === FILTRO_SALDO.AGOTADOS ? ` (${totalRegistros})` : ''}
           </button>
+
+          <select
+            aria-label="Filtrar por forma de pago"
+            value={filtroFormaPago}
+            onChange={(e) => { setFiltroFormaPago(e.target.value); setPage(1); }}
+            className="ml-auto px-2 py-1 rounded-md bg-slate-950 border border-slate-700 text-slate-200 text-[11px] font-semibold focus:outline-none focus:border-teal-500 cursor-pointer"
+          >
+            <option value="">Todos los medios</option>
+            {OPCIONES_FORMA_PAGO.map((op) => (
+              <option key={op.value} value={op.value}>{op.corto}</option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -86,6 +99,8 @@ export default function BandejaVouchers({
 
             const bName = opcionesBancos.find(b => b.value === v.banco_id)?.label || 'Banco';
             const iName = opcionesImportadores.find(i => i.value === v.id_importador)?.label || 'Importador';
+            const infoMedio = infoFormaPago(v.forma_pago);
+            const presencial = esPagoPresencial(v.forma_pago);
 
             return (
               <div
@@ -98,7 +113,7 @@ export default function BandejaVouchers({
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-mono font-bold text-xs text-teal-400">#{v.id_voucher}</span>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                       tieneSaldo
@@ -110,6 +125,15 @@ export default function BandejaVouchers({
                     <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">
                       {v.moneda}
                     </span>
+                    {infoMedio.badge && (
+                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                        v.forma_pago === FORMA_PAGO_VOUCHER.VENTANILLA_EFECTIVO
+                          ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                          : 'bg-sky-500/10 text-sky-300 border-sky-500/30'
+                      }`}>
+                        {infoMedio.badge}
+                      </span>
+                    )}
                   </div>
 
                   <div className="text-right">
@@ -122,7 +146,7 @@ export default function BandejaVouchers({
 
                 <div className="mt-2 text-xs">
                   <div className="font-semibold text-slate-200 truncate">
-                    {bName} · Op: {v.numero_operacion}
+                    {bName} · {presencial ? 'Ref' : 'Op'}: {v.numero_operacion}
                   </div>
                   <div className="text-[11px] text-slate-400 truncate mt-0.5 flex items-center">
                     <Building2 size={12} className="inline-block shrink-0 mr-1 text-slate-400" />

@@ -22,7 +22,7 @@ ROTULOS = {
     "monto_valor_provisional_usd": "Monto garantizado (USD)", "estado_dam": "Estado de la DAM",
     "numero_documento": "N° de documento", "fecha_emision": "Fecha de emisión",
     "monto_original": "Monto", "moneda": "Moneda", "observaciones": "Observaciones",
-    "numero_operacion": "N° de operación", "monto_total": "Monto del voucher",
+    "numero_operacion": "N° de operación", "forma_pago": "Forma de pago", "monto_total": "Monto del voucher",
     "fecha_transferencia": "Fecha de transferencia", "importe": "Importe", "tipo_cambio": "Tipo de cambio",
     "fecha_pago": "Fecha de pago", "monto_moneda_origen": "Monto debitado", "motivo": "Motivo",
     "precio_compra": "TC compra", "precio_venta": "TC venta", "fecha": "Fecha",

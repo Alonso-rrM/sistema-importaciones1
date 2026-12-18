@@ -9,7 +9,7 @@ import api from '../services/api';
 import useConsulta from '../hooks/useConsulta';
 import useDebounce from '../hooks/useDebounce';
 import { useBancos, useImportadores } from '../hooks/useCatalogosCompartidos';
-import { MONEDA, ROL } from '../constants';
+import { FORMA_PAGO_VOUCHER, MONEDA, ROL } from '../constants';
 import { avisoDeCarga, mensajeDeError, useInteraccion } from '../context/interaccion';
 import { validarMonto } from '../utils/validaciones';
 import { hoyLocalISO } from '../utils/fechas';
@@ -23,6 +23,7 @@ const formularioVacio = () => ({
   banco_id: null,
   id_importador: null,
   numero_operacion: '',
+  forma_pago: FORMA_PAGO_VOUCHER.TRANSFERENCIA,
   monto_total: '',
   moneda: MONEDA.USD,
   fecha_transferencia: hoyLocalISO(),
@@ -32,6 +33,7 @@ const formularioDesdeVoucher = (v) => ({
   banco_id: v.banco_id || null,
   id_importador: v.id_importador || null,
   numero_operacion: v.numero_operacion || '',
+  forma_pago: v.forma_pago || FORMA_PAGO_VOUCHER.TRANSFERENCIA,
   monto_total: v.monto_total !== undefined && v.monto_total !== null ? String(v.monto_total) : '',
   moneda: v.moneda || MONEDA.USD,
   fecha_transferencia: v.fecha_transferencia ? String(v.fecha_transferencia).slice(0, 10) : '',
@@ -49,6 +51,7 @@ const Vouchers = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearch = useDebounce(searchTerm, 400);
   const [filtroSaldo, setFiltroSaldo] = useState(FILTRO_SALDO.TODOS);
+  const [filtroFormaPago, setFiltroFormaPago] = useState('');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
 
@@ -71,8 +74,9 @@ const Vouchers = () => {
     const params = { page, limit, search: debouncedSearch.trim() || undefined };
     if (filtroSaldo === FILTRO_SALDO.CON_SALDO) params.saldo_mayor_cero = true;
     if (filtroSaldo === FILTRO_SALDO.AGOTADOS) params.saldo_cero = true;
+    if (filtroFormaPago) params.forma_pago = filtroFormaPago;
     return api.get('/vouchers/', { params, signal }).then((r) => r.data);
-  }, [page, limit, debouncedSearch, filtroSaldo]);
+  }, [page, limit, debouncedSearch, filtroSaldo, filtroFormaPago]);
   const { datos: paginaVouchers, cargando: isLoading, recargar } = useConsulta(consultarVouchers, {
     alFallar: (error) => avisoDeCarga(avisar, 'los vouchers')(error),
   });
@@ -127,6 +131,7 @@ const Vouchers = () => {
         banco_id: parseInt(formData.banco_id, 10),
         id_importador: parseInt(formData.id_importador, 10),
         numero_operacion: formData.numero_operacion.trim(),
+        forma_pago: formData.forma_pago || FORMA_PAGO_VOUCHER.TRANSFERENCIA,
         monto_total: monto.valor,
         moneda: formData.moneda,
         fecha_transferencia: formData.fecha_transferencia,
@@ -202,6 +207,7 @@ const Vouchers = () => {
           vouchers={vouchers} isLoading={isLoading} selectedId={selectedVoucher?.id_voucher ?? null} handleSelect={handleSelect}
           opcionesBancos={opcionesBancos} opcionesImportadores={opcionesImportadores}
           searchTerm={searchTerm} setSearchTerm={setSearchTerm} filtroSaldo={filtroSaldo} setFiltroSaldo={setFiltroSaldo}
+          filtroFormaPago={filtroFormaPago} setFiltroFormaPago={setFiltroFormaPago}
           page={page} setPage={setPage} limit={limit} setLimit={setLimit} totalPages={totalPages} totalRegistros={totalRegistros}
         />
 

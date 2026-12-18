@@ -13,6 +13,7 @@ from constantes import (
     EstadoLevante,
     EstadoPago,
     EstadoRegistro,
+    FormaPagoVoucher,
     Moneda,
     StatusLlegada,
     TipoEntidadAdjunto,
@@ -127,6 +128,12 @@ class VoucherBancario(Base):
     banco_id = Column(Integer, ForeignKey("cat_bancos.id_banco"), nullable=False)
     id_importador = Column(Integer, ForeignKey("cat_importadores.id_importador"), nullable=False)
     numero_operacion = Column(String(100), nullable=False)
+    forma_pago = Column(
+        String(30),
+        nullable=False,
+        default=FormaPagoVoucher.TRANSFERENCIA,
+        server_default=FormaPagoVoucher.TRANSFERENCIA.value,
+    )
     monto_total = Column(Numeric(15, 2), nullable=False)
     saldo_disponible = Column(Numeric(15, 2), nullable=False)
     moneda = Column(String(3), nullable=False) # 'USD' o 'PEN'
@@ -138,6 +145,7 @@ class VoucherBancario(Base):
         CheckConstraint("saldo_disponible >= 0", name="ck_voucher_saldo_no_negativo"),
         CheckConstraint("saldo_disponible <= monto_total", name="ck_voucher_saldo_no_supera_total"),
         CheckConstraint(f"moneda IN ({_sql_in(Moneda)})", name="ck_voucher_moneda"),
+        CheckConstraint(f"forma_pago IN ({_sql_in(FormaPagoVoucher)})", name="ck_voucher_forma_pago"),
         Index("idx_voucher_fecha_estado", "fecha_transferencia", "estado_registro"),
         Index("idx_voucher_importador", "id_importador"),
         Index("idx_voucher_banco", "banco_id"),
@@ -466,6 +474,7 @@ class VoucherEliminado(Base, AuditoriaMixin):
     banco_id = Column(Integer)
     id_importador = Column(Integer)
     numero_operacion = Column(String(100))
+    forma_pago = Column(String(30))
     monto_total = Column(Numeric(15, 2))
     saldo_disponible = Column(Numeric(15, 2))
     moneda = Column(String(3))

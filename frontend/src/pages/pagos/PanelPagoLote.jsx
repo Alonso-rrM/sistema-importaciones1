@@ -15,6 +15,7 @@ import { convertirMonedaExacta, restarMontosExactos, sumarMontosExactos, tcEsVal
 import { hoyLocalISO } from '../../utils/fechas';
 import { validarMonto } from '../../utils/validaciones';
 import { nuevaClaveIdempotencia } from '../../utils/idempotencia';
+import { etiquetaVoucherSelector } from '../vouchers/formaPago';
 
 const MAX_ITEMS_LOTE = 50;
 
@@ -44,7 +45,7 @@ export default function PanelPagoLote({
     const nombresBancos = Object.fromEntries(bancos.map((b) => [b.id_banco, b.nombre]));
     return (res.data?.data || []).map((v) => ({
       value: v.id_voucher,
-      label: `${nombresBancos[v.banco_id] || 'Banco'} · Op: ${v.numero_operacion} (Saldo: ${v.moneda} ${parseFloat(v.saldo_disponible).toFixed(2)})`,
+      label: etiquetaVoucherSelector(nombresBancos[v.banco_id], v),
       voucher: v,
     }));
   }, [idImportador, bancos]);
